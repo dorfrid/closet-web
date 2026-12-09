@@ -1,4 +1,4 @@
-# Security checklist — Closet web (v0.10.0)
+# Security and reliability checklist — Closet web (v0.11.0)
 
 Architecture: a static PWA on GitHub Pages. No server of ours and no shared database. Data lives in the
 browser (IndexedDB) and, optionally, in the user's own Google Drive app folder.
@@ -30,3 +30,24 @@ Known residual risks
 - The Anthropic key sits in browser storage: anyone with the unlocked phone, or a successful XSS, could read it. Mitigations: CSP, escaping, spend cap, 30-day key.
 - transformers.js is loaded from jsDelivr (a pinned version, but no integrity hash is possible for dynamic imports). Self-hosting it would remove this dependency.
 - Drive copy is not end-to-end encrypted (Google can read it like any Drive file).
+
+## Reliability checklist (v0.11.0)
+
+| # | Check | Status | How |
+|---|---|---|---|
+| 1–3 | Rate limits, API limits, spend caps | Done | Claude: 200 calls/day/device + $5 Console cap. Weather cached 3 h. Sync debounced 8 s, one at a time. |
+| 4 | Error handling | Done | Global handler: one calm message, plus an `app_error` event for analysis. |
+| 5 | Loading states | Done | Today shows a skeleton while the forecast loads; import, background removal and sync show progress. |
+| 6 | Empty states | Done | First-run starter checklist, empty Closet and History messages. |
+| 7 | Failed requests | Done | Weather falls back to the last forecast (with its age) or "No forecast yet · Refresh"; sync and Claude show the reason. |
+| 8 | Timeouts | Done | `src/net.js`: weather 10 s, Drive 30 s (uploads 120 s), Claude 90 s; safe reads retry once. |
+| 9 | Duplicate submissions | Done | Any button whose action is running is locked until it finishes (tested: triple tap saves once). |
+| 10 | Duplicate payments | N/A | No payments. |
+| 11–13 | DB queries, indexes, pagination | Done | Boot reads only items, wears and ratings (not the event log); closet images load lazily as they scroll into view. |
+| 14 | Compress files | Done | Photos re-encoded to 1024 px JPEG; GitHub Pages serves code gzip-compressed. |
+| 15 | Upload size | Done | 25 MB per photo, 300 MB per import file, 10 MB per synced photo. |
+| 16 | Cache repeat requests | Done | Forecast 3 h, models in the browser cache, app shell in the service worker. |
+| 17 | Uptime monitoring | N/A for now | Static hosting on GitHub Pages; add an external monitor only when other people use the app. |
+| 18 | Error logging | Done | `app_error` events are stored and synced with the analytics log. |
+| 19 | Simultaneous users | Done | Single-user app; tested two devices syncing at the same moment (converges on the next sync, nothing lost) and two tabs (Web Lock). |
+| 20 | Backup restore | Done | Tested Export → Delete everything → Import: all items, photos, wears, ratings and settings restored. |

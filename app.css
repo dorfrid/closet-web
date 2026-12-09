@@ -42,3 +42,9 @@ nav.tabs button[aria-current=page]{color:var(--accent);font-weight:600}
 .toast button{background:none;border:none;color:var(--bg);font:inherit;font-weight:700;min-height:36px}
 input[type=time],input[type=text],input[type=number],select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px}
 .hidden{display:none!important}
+
+/* busy buttons (double-tap guard) and loading skeleton */
+[aria-busy="true"] { opacity: .55; pointer-events: none; }
+.skel { height: 120px; border-radius: 20px; background: linear-gradient(90deg, var(--surface) 25%, var(--line) 50%, var(--surface) 75%); background-size: 200% 100%; animation: skel 1.2s linear infinite; margin: 12px 0; }
+@keyframes skel { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }

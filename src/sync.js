@@ -13,6 +13,7 @@
 
 import * as db from "./db.js";
 import * as V from "./validate.js";
+import { request } from "./net.js";
 
 // OAuth Client ID is public by design (it identifies the app, it is not a secret). Paste it here or in Settings.
 export const GOOGLE_CLIENT_ID = "891048816809-91jh5fq0dbmojo4ebk8g38e4hgs760u8.apps.googleusercontent.com";
@@ -80,7 +81,9 @@ export async function disconnect() {
 
 // ---------- Drive helpers ----------
 async function call(token, url, opt = {}) {
-  const r = await fetch(url, { ...opt, headers: { Authorization: "Bearer " + token, ...(opt.headers || {}) } });
+  const write = opt.method && opt.method !== "GET";
+  const r = await request(url, { ...opt, headers: { Authorization: "Bearer " + token, ...(opt.headers || {}) } },
+    { timeoutMs: write ? 120000 : 30000, retries: write ? 0 : 1, label: "Google Drive" });
   if (r.status === 401) { await setState({ token: null, exp: 0 }); throw new Error("Google sign-in expired"); }
   if (!r.ok) throw new Error(`Drive ${r.status}: ${(await r.text()).slice(0, 160)}`);
   return r;
@@ -136,8 +139,10 @@ export function mergeStore(store, local, remote) {
 
 // ---------- full sync ----------
 let running = null;
+// One sync at a time per tab (running) and across tabs of the same browser (Web Locks).
+const withLock = fn => (navigator.locks ? navigator.locks.request("closet-sync", { ifAvailable: true }, l => (l ? fn() : { skipped: true })) : fn());
 export function sync(opts) {
-  return (running ||= (async () => { db.mute(true); try { return await doSync(opts); } catch (e) { await setState({ lastError: String(e.message || e).slice(0, 160) }); throw e; } finally { db.mute(false); } })().finally(() => (running = null)));
+  return (running ||= withLock(async () => { db.mute(true); try { return await doSync(opts); } catch (e) { await setState({ lastError: String(e.message || e).slice(0, 160) }); throw e; } finally { db.mute(false); } }).finally(() => (running = null)));
 }
 export const isRunning = () => !!running;
 

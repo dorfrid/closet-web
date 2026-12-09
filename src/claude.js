@@ -2,6 +2,7 @@
 // Only face-hidden, metadata-free JPEGs are sent. The model labels and matches garments; it never crops.
 const API = "https://api.anthropic.com/v1/messages";
 import * as db from "./db.js";
+import { request } from "./net.js";
 
 // Spend guard on this device, on top of the spend cap set in the Anthropic Console: at most DAILY_CAP calls a day
 // (a 60-photo import uses about 65), and only Claude model names are accepted.
@@ -17,11 +18,13 @@ async function guard(model) {
 
 async function call(key, model, content, maxTokens = 1500) {
   await guard(model);
-  const r = await fetch(API, {
+  // 90 s: an image label can take a while. Retry once only when Anthropic says it is overloaded (nothing billed).
+  const r = await request(API, {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
     body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] }),
-  });
+  }, { timeoutMs: 90000, retries: 0, label: "Claude" });
+  if (r.status === 529 || r.status === 429) throw new Error("Claude is busy right now. Wait a minute and try again.");
   if (!r.ok) {
     let msg = r.status + "";
     try { msg = (await r.json()).error?.message || msg; } catch {}

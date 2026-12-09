@@ -9,7 +9,7 @@ import * as gsync from "./sync.js";
 import * as V from "./validate.js";
 import { recommend, alternatives, personalOffset, summarizeWindow, starterProgress, feelsLike } from "../shared/engine.js";
 
-const APP_VERSION = "0.10.0", SCHEMA = 1, PLATFORM = "web";
+const APP_VERSION = "0.11.0", SCHEMA = 1, PLATFORM = "web";
 const DEFAULT_LOC = { lat: 32.08, lon: 34.78, city: "Tel Aviv" };
 let cfg, state = { tab: "today", items: [], wears: [], ratings: [], settings: null, forecast: null };
 const $ = s => document.querySelector(s);
@@ -26,6 +26,39 @@ const itemById = id => state.items.find(i => i.id === id);
 function logEvent(name, props = {}) {
   db.put("events", { id: uid(), name, ts: nowISO(), tz: tz(), props, platform: PLATFORM, appVersion: APP_VERSION, schemaVersion: SCHEMA }).catch(() => {});
 }
+
+// ---------- double-tap guard ----------
+// Any click handler that returns a promise locks its button until the promise settles, so a second tap
+// cannot save the same item, rating or outfit twice.
+(() => {
+  const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "onclick");
+  Object.defineProperty(HTMLElement.prototype, "onclick", {
+    configurable: true, get() { return d.get.call(this); },
+    set(fn) {
+      d.set.call(this, typeof fn !== "function" ? fn : function (e) {
+        const el = this;
+        if (el.getAttribute("aria-busy") === "true") { e?.preventDefault(); return; }
+        const r = fn.call(el, e);
+        if (r && typeof r.then === "function") {
+          el.setAttribute("aria-busy", "true");
+          r.catch(reportError).finally(() => el.removeAttribute("aria-busy"));
+        }
+        return r;
+      });
+    },
+  });
+})();
+
+// ---------- error logging ----------
+// Unexpected errors: one calm message to the user (at most every 10 s) and an app_error event for analysis.
+let lastErrToast = 0;
+function reportError(err, where = "action") {
+  const msg = String(err?.message || err || "Unknown error").slice(0, 160);
+  logEvent("app_error", { where, msg, v: APP_VERSION });
+  if (Date.now() - lastErrToast > 10000) { lastErrToast = Date.now(); try { toast("Something went wrong: " + msg); } catch {} }
+}
+window.addEventListener("error", e => reportError(e.error || e.message, "window"));
+window.addEventListener("unhandledrejection", e => reportError(e.reason, "promise"));
 
 // ---------- load ----------
 async function load() {
@@ -64,11 +97,17 @@ async function photoURL(photoId, cutout = true) {
   const blob = (cutout && p.cutout) || p.original;
   return (urlCache[key] = URL.createObjectURL(blob));
 }
+// Images load only when their tile is close to the screen, so a large closet stays light.
+let imgObserver = null;
+async function fillImage(el) {
+  const u = await photoURL(el.dataset.photo);
+  if (u && el.isConnected) el.innerHTML = `<img alt="" decoding="async" src="${u}">`;
+}
 async function hydrateImages(root = document) {
-  for (const el of root.querySelectorAll("[data-photo]")) {
-    const u = await photoURL(el.dataset.photo);
-    if (u) el.innerHTML = `<img alt="" src="${u}">`;
-  }
+  const els = [...root.querySelectorAll("[data-photo]")].filter(el => el.dataset.photo);
+  if (!("IntersectionObserver" in window)) { for (const el of els) await fillImage(el); return; }
+  imgObserver ||= new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { imgObserver.unobserve(e.target); fillImage(e.target); } }), { rootMargin: "400px" });
+  els.forEach(el => imgObserver.observe(el));
 }
 function tileHTML(item, meta, attrs = "") {
   const label = esc(item.name || cfg.categories[item.category]?.label || "Item");
@@ -121,7 +160,9 @@ function sheet(html, mount) {
   return close;
 }
 function setTab(t) { state.tab = t; render(); window.scrollTo(0, 0); }
+let renderGen = 0;
 async function render() {
+  renderGen++;
   for (const b of document.querySelectorAll("nav.tabs button")) b.setAttribute("aria-current", b.dataset.tab === state.tab ? "page" : "false");
   const m = $("main");
   if (state.tab === "today") await renderToday(m);
@@ -147,7 +188,9 @@ async function bulkBanner(m) {
   d.querySelector("#bk-d").onclick = async () => { await discardBulk(ctx()); render(); };
 }
 async function renderToday(m) {
+  const gen = renderGen;
   await renderTodayInner(m);
+  if (gen !== renderGen || state.tab !== "today") return;
   await bulkBanner(m);
 }
 async function renderTodayInner(m) {
@@ -164,8 +207,11 @@ async function renderTodayInner(m) {
     $("#go-bulk").onclick = bulk;
     return;
   }
+  const gen = renderGen;
+  if (!state.forecast) m.innerHTML = `${head}<div class="skel" aria-label="Loading today's outfit"></div><p class="small">Getting today's weather…</p>`;
   const f = await getForecast();
   const sug = await todaySuggestion();
+  if (gen !== renderGen || state.tab !== "today") return; // the user moved on while we were loading
   const w = f && f.v === 2 && summarizeWindow(f.hourly, localDate(), s.leave, s.back, cfg);
   const wornToday = state.wears.find(x => x.date === localDate());
   let outfitHTML = "";
@@ -444,6 +490,7 @@ async function runSync({ quiet = false } = {}) {
   try {
     const r = await gsync.sync({ cfg, onProgress: t => { syncMsg = t; syncLine(t); } });
     syncMsg = "";
+    if (r?.skipped) { if (!quiet) toast("Sync is already running in another tab"); return; }
     logEvent("sync_done", { changedLocal: r.changedLocal, rejected: r.rejected, uploaded: r.uploaded, items: r.items, photos: r.photos });
     if (r.changedLocal) { await load(); await db.kvSet("suggest:" + localDate(), null); for (const k in urlCache) delete urlCache[k]; }
     if (r.changedLocal || state.tab === "settings") render();
