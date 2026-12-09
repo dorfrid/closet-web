@@ -1,8 +1,22 @@
 // Cloud labeling adapter (Anthropic API, called directly from the phone with the user's own key).
 // Only face-hidden, metadata-free JPEGs are sent. The model labels and matches garments; it never crops.
 const API = "https://api.anthropic.com/v1/messages";
+import * as db from "./db.js";
+
+// Spend guard on this device, on top of the spend cap set in the Anthropic Console: at most DAILY_CAP calls a day
+// (a 60-photo import uses about 65), and only Claude model names are accepted.
+export const DAILY_CAP = 200;
+async function guard(model) {
+  if (!/^claude-[a-z0-9.-]{1,60}$/.test(model || "")) throw new Error("Claude API: unknown model name");
+  const day = new Date().toLocaleDateString("en-CA"), k = "claude:usage";
+  const u = (await db.kvGet(k, null)) || {};
+  const n = u.day === day ? u.n : 0;
+  if (n >= DAILY_CAP) throw new Error(`Daily limit of ${DAILY_CAP} cloud calls reached on this device. It resets tomorrow.`);
+  await db.kvSet(k, { day, n: n + 1 });
+}
 
 async function call(key, model, content, maxTokens = 1500) {
+  await guard(model);
   const r = await fetch(API, {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },

@@ -1,5 +1,6 @@
 // Bulk import from photos of you wearing clothes.
 // Phone: strip metadata, hide faces, cut garments. Cloud (your key): label + match garments. You: confirm in one list.
+import * as V from "./validate.js";
 import { normalize } from "./images.js";
 import { loadSegmenter, blobToCanvas, parseClothes, hideFaces, cutRegion, analyzePeople, isolatePerson, candidateNear } from "./vision.js";
 import { labelPhoto, matchGarments } from "./claude.js";
@@ -58,12 +59,12 @@ async function run(ctx, files, api) {
     const { garments = [] } = await labelPhoto(api.key, api.model || DEFAULT_MODEL, b64, categories);
     const cuts = {};
     for (const g of ["upper", "lower", "shoes"]) cuts[g] = await cutRegion(canvas, parsed, g);
-    garments.forEach((g, j) => {
-      if (!cfg.categories[g.category]) return;
+    (Array.isArray(garments) ? garments : []).slice(0, 12).map(g => V.garment(g, cfg)).forEach((g, j) => {
+      if (!g) return;
       const slot = cfg.categories[g.category].slot;
       const region = slot === "bottom" ? "lower" : slot === "shoes" ? "shoes" : g.outermost ? "upper" : null;
       const cut = region ? cuts[region] : null;
-      entries.push({ key: `p${i}g${j}`, photo: i, date: files[i].lastModified, category: g.category, color: g.color || "", description: g.description || "", brand: typeof g.brand === "string" ? g.brand.trim().slice(0, 40) : "",
+      entries.push({ key: `p${i}g${j}`, photo: i, date: files[i].lastModified, category: g.category, color: g.color, description: g.description, brand: g.brand,
         visibility: g.visibility, crop: cut?.blob || null, area: cut?.area || 0, group: analysis.candidates.length > 1 });
     });
     done++;

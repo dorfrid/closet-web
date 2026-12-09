@@ -6,9 +6,10 @@ import { S } from "./strings.js";
 import { openBulk, DEFAULT_MODEL, pendingBulk, resumeBulk, discardBulk } from "./bulk.js";
 import { testKey } from "./claude.js";
 import * as gsync from "./sync.js";
+import * as V from "./validate.js";
 import { recommend, alternatives, personalOffset, summarizeWindow, starterProgress, feelsLike } from "../shared/engine.js";
 
-const APP_VERSION = "0.9.3", SCHEMA = 1, PLATFORM = "web";
+const APP_VERSION = "0.10.0", SCHEMA = 1, PLATFORM = "web";
 const DEFAULT_LOC = { lat: 32.08, lon: 34.78, city: "Tel Aviv" };
 let cfg, state = { tab: "today", items: [], wears: [], ratings: [], settings: null, forecast: null };
 const $ = s => document.querySelector(s);
@@ -216,7 +217,7 @@ async function another() {
 async function openSwap(sug, slot) {
   const alts = alternatives(engineInput(), sug.outfit, slot, cfg);
   const cur = itemById(sug.outfit[slot]);
-  const rows = alts.map(a => { const it = itemById(a.id); return `<button class="tile" data-id="${a.id}" style="flex-direction:row;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:10px 12px">
+  const rows = alts.map(a => { const it = itemById(a.id); return `<button class="tile" data-id="${esc(a.id)}" style="flex-direction:row;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:10px 12px">
     <span class="img" style="width:64px;flex:none" data-photo="${esc(it.photoId || "")}"><span class="ph">${esc(it.name || cfg.categories[it.category].label)}</span></span>
     <span style="display:flex;flex-direction:column;gap:2px"><span class="name">${esc(it.name || cfg.categories[it.category].label)}</span><span class="meta">${a.fits ? "Fits today" : "Lighter than today needs"} · ${wornMeta(it.id)}</span></span></button>`; }).join("");
   sheet(`<h2>Swap ${esc(cur?.name || slot)}</h2><p class="small">The rest of the outfit stays. Tap to swap now.</p>${rows || '<p class="small">No other items for this slot yet.</p>'}`, (el, close) => {
@@ -285,7 +286,7 @@ function renderCloset(m) {
   m.innerHTML = `<header class="row"><div><h1>${S.closet}</h1><div class="sub">${state.items.length} items</div></div>
     <div class="row"><button class="chip" id="more" aria-label="Settings">···</button><button class="btn primary" id="add" style="min-height:44px;width:auto;padding:0 16px">+ Add</button></div></header>
     <div class="chips" style="flex-wrap:nowrap;overflow-x:auto">${groups.map(([k, l]) => `<button class="chip" data-f="${k}" aria-pressed="${k === filter}">${l}</button>`).join("")}</div>
-    ${list.length ? `<div class="grid3">${list.map(i => tileHTML(i, i.status === "laundry" ? S.laundry : wornMeta(i.id), `data-id="${i.id}"`)).join("")}</div>` : `<p class="small">Nothing here yet.</p>`}`;
+    ${list.length ? `<div class="grid3">${list.map(i => tileHTML(i, i.status === "laundry" ? S.laundry : wornMeta(i.id), `data-id="${esc(i.id)}"`)).join("")}</div>` : `<p class="small">Nothing here yet.</p>`}`;
   $("#add").onclick = openAdd;
   $("#more").onclick = () => setTab("settings");
   m.querySelectorAll("[data-f]").forEach(b => (b.onclick = () => { state.closetFilter = b.dataset.f; render(); }));
@@ -323,7 +324,7 @@ function pickCategory(photoId) {
     for (const [k, c] of Object.entries(cfg.categories)) (bySlot[c.slot] ||= []).push([k, c.label]);
     const names = { base: "Tops", mid: "Mid layers", outer: "Outer layers", bottom: "Bottoms", shoes: "Shoes" };
     let done = false;
-    sheet(`<div class="row"><h2>${S.pickCategory}</h2><span class="tile" style="width:64px"><span class="img" data-photo="${photoId}"></span></span></div>
+    sheet(`<div class="row"><h2>${S.pickCategory}</h2><span class="tile" style="width:64px"><span class="img" data-photo="${esc(photoId)}"></span></span></div>
       ${Object.entries(bySlot).map(([sl, arr]) => `<div class="sub">${names[sl]}</div><div class="chips">${arr.map(([k, l]) => `<button class="chip" data-k="${k}">${l}</button>`).join("")}</div>`).join("")}`, (el, close) => {
       hydrateImages(el);
       el.querySelectorAll("[data-k]").forEach(b => (b.onclick = () => { done = true; close(); resolve(b.dataset.k); }));
@@ -441,9 +442,9 @@ async function runSync({ quiet = false } = {}) {
   if (!st.token || Date.now() > st.exp - 60e3) { if (!quiet) await gsync.signIn({ silent: !st.needsConsent }); return; }
   if (!navigator.onLine) { if (!quiet) toast("Offline. Sync will run when you are back online."); return; }
   try {
-    const r = await gsync.sync({ onProgress: t => { syncMsg = t; syncLine(t); } });
+    const r = await gsync.sync({ cfg, onProgress: t => { syncMsg = t; syncLine(t); } });
     syncMsg = "";
-    logEvent("sync_done", { changedLocal: r.changedLocal, uploaded: r.uploaded, items: r.items, photos: r.photos });
+    logEvent("sync_done", { changedLocal: r.changedLocal, rejected: r.rejected, uploaded: r.uploaded, items: r.items, photos: r.photos });
     if (r.changedLocal) { await load(); await db.kvSet("suggest:" + localDate(), null); for (const k in urlCache) delete urlCache[k]; }
     if (r.changedLocal || state.tab === "settings") render();
     if (!quiet) toast(r.changedLocal ? `Synced · ${r.changedLocal} changes from your other devices` : r.uploaded ? "Synced · saved to Google Drive" : "Synced · everything is up to date");
@@ -494,8 +495,8 @@ async function renderSettings(m) {
   const s = state.settings, off = personalOffset(state.ratings, cfg);
   m.innerHTML = `<button class="link" id="back" style="align-self:flex-start">‹ ${S.closet}</button><h1>${S.settings}</h1>
     <div class="sub">YOUR DAY</div><section class="card list">
-      <div class="li"><span>Leave home</span><input type="time" id="lv" value="${s.leave}"></div>
-      <div class="li"><span>Back home</span><input type="time" id="bk" value="${s.back}"></div>
+      <div class="li"><span>Leave home</span><input type="time" id="lv" value="${esc(s.leave)}"></div>
+      <div class="li"><span>Back home</span><input type="time" id="bk" value="${esc(s.back)}"></div>
       <div class="li" style="flex-wrap:wrap"><span>Work days</span><span class="chips" id="wd">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => `<button class="chip" data-d="${i}" aria-pressed="${s.workDays.includes(i)}" style="min-height:36px;padding:0 10px">${d}</button>`).join("")}</span></div>
       <div class="li"><span>Long pants on work days</span><button class="chip" id="lp" aria-pressed="${s.longPantsAtWork}">${s.longPantsAtWork ? "On" : "Off"}</button></div>
       <div class="li"><span>Location</span><span class="row"><span class="small">${esc(s.city || `${s.lat.toFixed(2)}, ${s.lon.toFixed(2)}`)}</span><button class="link" id="loc">Use my location</button></span></div></section>
@@ -562,18 +563,39 @@ async function exportAll() {
 }
 async function importAll(file) {
   try {
+    if (!file || file.size > 300 * 1024 * 1024) throw new Error("File is too large");
     const j = JSON.parse(await file.text());
-    if (j.format !== "closet-export" || j.schemaVersion > SCHEMA) throw new Error("Not a closet export from this version");
-    const toBlob = async d => (d ? (await fetch(d)).blob() : null);
-    for (const p of j.photos || []) await db.put("photos", { id: p.id, createdAt: p.createdAt, original: await toBlob(p.original), cutout: await toBlob(p.cutout) });
-    for (const st of ["items", "wears", "ratings", "events"]) for (const r of j[st] || []) await db.put(st, r);
-    if (j.settings) await db.kvSet("settings", { ...j.settings, updatedAt: j.settings.updatedAt || nowISO() });
-    toast("Imported"); await load(); render();
+    if (!j || j.format !== "closet-export" || !(j.schemaVersion <= SCHEMA)) throw new Error("Not a closet export from this version");
+    // data:image/...;base64 → Blob without fetch(), and only for real image types
+    const toBlob = d => {
+      const m = typeof d === "string" && /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(d);
+      if (!m) return null;
+      const bin = atob(m[2]), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return V.imageBlob(new Blob([u8], { type: m[1] }));
+    };
+    let dropped = 0;
+    for (const p of Array.isArray(j.photos) ? j.photos : []) {
+      const original = toBlob(p?.original);
+      if (!p || !V.isId(p.id) || !original) { dropped++; continue; }
+      await db.put("photos", { id: p.id, createdAt: typeof p.createdAt === "string" ? p.createdAt.slice(0, 40) : null, original, cutout: toBlob(p.cutout) || original });
+    }
+    const fns = { items: r => V.item(r, cfg), wears: V.wear, ratings: V.rating, events: V.event };
+    for (const st of Object.keys(fns)) {
+      const { ok, dropped: d } = V.cleanAll(j[st], fns[st]);
+      dropped += d;
+      for (const r of ok) await db.put(st, r);
+    }
+    const st = V.settings(j.settings);
+    if (st) await db.kvSet("settings", { ...state.settings, ...st, updatedAt: st.updatedAt || nowISO() });
+    logEvent("data_imported", { dropped });
+    toast(dropped ? `Imported · ${dropped} invalid records skipped` : "Imported"); await load(); render();
   } catch (e) { toast("Import failed: " + e.message); }
 }
 
 // ---------- boot ----------
 async function boot() {
+  if (window.top !== window.self) { document.body.textContent = "Open Closet directly: https://dorfrid.github.io/closet-web/"; return; }
   await applyTokens();
   cfg = await (await fetch("./shared/config.json")).json();
   const back = await gsync.handleRedirect().catch(() => null);

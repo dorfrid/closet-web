@@ -12,6 +12,7 @@
 // ratings and events are append-only (union by id); settings: newest settings.updatedAt wins.
 
 import * as db from "./db.js";
+import * as V from "./validate.js";
 
 // OAuth Client ID is public by design (it identifies the app, it is not a secret). Paste it here or in Settings.
 export const GOOGLE_CLIENT_ID = "891048816809-91jh5fq0dbmojo4ebk8g38e4hgs760u8.apps.googleusercontent.com";
@@ -140,7 +141,8 @@ export function sync(opts) {
 }
 export const isRunning = () => !!running;
 
-async function doSync({ onProgress } = {}) {
+const CLEAN = { items: null, wears: V.wear, ratings: V.rating, events: V.event };
+async function doSync({ onProgress, cfg } = {}) {
   const s = await syncState();
   if (!s.connected) throw new Error("Not connected");
   if (!tokenValid(s)) throw new Error("Google sign-in expired");
@@ -148,7 +150,14 @@ async function doSync({ onProgress } = {}) {
   say("Checking Google Drive…");
   const files = await listFiles(token), byName = new Map(files.map(f => [f.name, f]));
   const remote = byName.get("db.json") ? JSON.parse(await (await download(token, byName.get("db.json"))).text()) : null;
+  if (remote && (typeof remote !== "object" || remote.format !== "closet-sync")) throw new Error("Unexpected file in the Drive app folder");
   if (remote && remote.schemaVersion > 1) throw new Error("Drive copy is from a newer app version. Update the app first.");
+  let rejected = 0;
+  if (remote) for (const st of RECORD_STORES) {
+    const { ok, dropped } = V.cleanAll(remote[st], r => (st === "items" ? V.item(r, cfg) : CLEAN[st](r)));
+    remote[st] = ok; rejected += dropped;
+  }
+  if (remote) remote.photos = (Array.isArray(remote.photos) ? remote.photos : []).filter(p => p && V.isId(p.id) && typeof p.v === "string" && p.v.length < 40);
 
   let changedLocal = 0, needUpload = !remote;
   const out = { format: "closet-sync", schemaVersion: 1, updatedAt: new Date().toISOString() };
@@ -161,7 +170,8 @@ async function doSync({ onProgress } = {}) {
   }
   // settings
   const ls = await db.kvGet("settings", null), rs = remote?.settings || null;
-  if (rs && (!ls || (rs.updatedAt || "") > (ls.updatedAt || ""))) { await db.kvSet("settings", rs); changedLocal++; out.settings = rs; }
+  const rsClean = rs && V.settings(rs);
+  if (rsClean && (!ls || (rsClean.updatedAt || "") > (ls.updatedAt || ""))) { await db.kvSet("settings", { ...(ls || {}), ...rsClean }); changedLocal++; out.settings = { ...(ls || {}), ...rsClean }; }
   else { out.settings = ls; if (ls && (ls.updatedAt || "") !== (rs?.updatedAt || "")) needUpload = true; }
 
   // photos: metadata travels in db.json, bytes as separate files
@@ -183,8 +193,10 @@ async function doSync({ onProgress } = {}) {
     tasks.push(async () => {
       const of = byName.get("o_" + id), cf = byName.get("c_" + id);
       if (!of) return;
-      const original = await download(token, of), cutout = rm.sameCutout ? original : cf ? await download(token, cf) : null;
-      await db.put("photos", { id, createdAt: rm.createdAt, updatedAt: rm.v, source: rm.source, original, cutout });
+      const original = V.imageBlob(await download(token, of));
+      if (!original) { rejected++; return; }
+      const cutout = rm.sameCutout ? original : cf ? V.imageBlob(await download(token, cf)) : null;
+      await db.put("photos", { id, createdAt: typeof rm.createdAt === "string" ? rm.createdAt.slice(0, 40) : null, updatedAt: rm.v, source: rm.source === "bulk" ? "bulk" : null, original, cutout });
       changedLocal++;
     });
   }
@@ -197,7 +209,7 @@ async function doSync({ onProgress } = {}) {
     say("Saving to Google Drive…");
     await upload(token, byName.get("db.json"), "db.json", new Blob([JSON.stringify(out)], { type: "application/json" }), { v: out.updatedAt });
   }
-  const res = { at: new Date().toISOString(), changedLocal, uploaded: needUpload, items: out.items.filter(i => !i.deletedAt).length, photos: out.photos.length };
+  const res = { at: new Date().toISOString(), changedLocal, rejected, uploaded: needUpload, items: out.items.filter(i => !i.deletedAt).length, photos: out.photos.length };
   await setState({ lastSync: res.at, lastResult: res, lastError: null });
   return res;
 }
