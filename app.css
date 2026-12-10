@@ -31,16 +31,16 @@ h1{margin:0;font-size:32px;font-weight:700}h2{margin:0;font-size:18px;font-weigh
 .list>.li{display:flex;align-items:center;justify-content:space-between;min-height:48px;border-bottom:1px solid var(--line);gap:8px}
 .list>.li:last-child{border-bottom:none}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 0 calc(6px + env(safe-area-inset-bottom));z-index:5}
-nav.tabs button{background:none;border:none;font:inherit;font-size:11px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;min-width:72px;min-height:48px;justify-content:center;cursor:pointer}
+nav.tabs button{background:none;border:none;font:inherit;font-size:12px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;min-width:72px;min-height:48px;justify-content:center;cursor:pointer}
 nav.tabs button[aria-current=page]{color:var(--accent);font-weight:600}
 .scrim{position:fixed;inset:0;background:rgba(23,24,26,.4);z-index:10;display:flex;align-items:flex-end;justify-content:center}
-.sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:10px var(--pad) calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;border-radius:24px 24px 0 0;padding:10px var(--pad) calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
 .grabber{align-self:center;width:40px;height:5px;border-radius:3px;background:var(--line)}
 .scale{display:flex;flex-direction:column;gap:6px}
 .scale button{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font:inherit;font-size:16px;font-weight:600;cursor:pointer}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 14px;display:flex;gap:12px;align-items:center;z-index:20;font-size:14px}
-.toast button{background:none;border:none;color:var(--bg);font:inherit;font-weight:700;min-height:36px}
-input[type=time],input[type=text],input[type=number],select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px}
+.toast button{background:none;border:none;color:var(--bg);font:inherit;font-weight:700;min-height:44px;min-width:44px}
+input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px}
 .hidden{display:none!important}
 
 /* busy buttons (double-tap guard) and loading skeleton */
@@ -48,3 +48,15 @@ input[type=time],input[type=text],input[type=number],select{font:inherit;font-si
 .skel { height: 120px; border-radius: 20px; background: linear-gradient(90deg, var(--surface) 25%, var(--line) 50%, var(--surface) 75%); background-size: 200% 100%; animation: skel 1.2s linear infinite; margin: 12px 0; }
 @keyframes skel { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
+/* mobile fit (v0.11.1) */
+.link{min-width:44px}
+.field{display:flex;flex-direction:column;gap:4px}
+.sheet>.tile{align-self:center;width:min(100%,38dvh)}
+/* small phones: three across so "I'm wearing this" stays on the first screen */
+.outfit{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px}.outfit .name{font-size:13px}@media (min-width:360px){.outfit .name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}}
+@media (orientation:landscape) and (max-height:500px){main{max-width:860px;gap:8px;padding-top:calc(8px + env(safe-area-inset-top))}h1{font-size:22px}.outfit .img{aspect-ratio:4/3}.outfit{grid-template-columns:repeat(5,minmax(0,1fr))}nav.tabs{padding-top:2px;padding-bottom:calc(2px + env(safe-area-inset-bottom))}nav.tabs button{min-height:44px;flex-direction:row;gap:6px;font-size:13px}}
+@media (max-height:700px) and (orientation:portrait){h1{font-size:26px}main{gap:10px}}
+.list>.li>.chips{flex:1 1 100%;min-width:0;padding-bottom:8px}
+.list>.li>input{min-width:0;flex:1 1 auto;width:100%}
+.link{flex:none;white-space:nowrap}

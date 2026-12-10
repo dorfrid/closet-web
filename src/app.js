@@ -9,7 +9,7 @@ import * as gsync from "./sync.js";
 import * as V from "./validate.js";
 import { recommend, alternatives, personalOffset, summarizeWindow, starterProgress, feelsLike } from "../shared/engine.js";
 
-const APP_VERSION = "0.11.0", SCHEMA = 1, PLATFORM = "web";
+const APP_VERSION = "0.11.1", SCHEMA = 1, PLATFORM = "web";
 const DEFAULT_LOC = { lat: 32.08, lon: 34.78, city: "Tel Aviv" };
 let cfg, state = { tab: "today", items: [], wears: [], ratings: [], settings: null, forecast: null };
 const $ = s => document.querySelector(s);
@@ -48,6 +48,14 @@ function logEvent(name, props = {}) {
     },
   });
 })();
+
+// ---------- on-screen keyboard ----------
+// When a field inside a sheet gets focus, bring it to the middle once the keyboard has opened.
+document.addEventListener("focusin", e => {
+  const el = e.target;
+  if (!el.matches?.("input,select,textarea") || !el.closest(".sheet")) return;
+  setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+});
 
 // ---------- error logging ----------
 // Unexpected errors: one calm message to the user (at most every 10 s) and an app_error event for analysis.
@@ -222,7 +230,7 @@ async function renderTodayInner(m) {
     const tiles = order.map(k => tileHTML(itemById(o[k]), k === "outer" && sug.outerClosed != null ? (sug.outerClosed ? "Wear it closed" : "Open is fine") : null, `data-slot="${k}"`)).join("");
     const work = state.settings.longPantsAtWork && isWorkDay();
     outfitHTML = `<section class="card"><div class="row"><h2>Today's outfit</h2><span class="small">${work ? "Work day · long pants" : S.tapSwap}</span></div>
-      <div class="grid2">${tiles}</div>
+      <div class="grid2 outfit">${tiles}</div>
       ${sug.shortfall > 0 ? `<p class="small warm">Your closet is short on warm layers for a feels-like ${deg(sug.effC)}. Add a sweater or jacket.</p>` : ""}
       ${wornToday ? `<div class="row"><span class="acc">✓ ${S.loggedToday}</span><button class="link muted" id="unwear">${S.undo}</button></div>`
         : `<button class="btn primary" id="wear">${S.wearing}</button><button class="btn" id="another">${S.another}</button>`}</section>`;
@@ -393,7 +401,7 @@ async function openItem(id) {
   const it = itemById(id);
   const opts = Object.entries(cfg.categories).map(([k, c]) => `<option value="${k}" ${k === it.category ? "selected" : ""}>${c.label}</option>`).join("");
   sheet(`<div class="tile"><span class="img" data-photo="${esc(it.photoId || "")}"></span></div>
-    <input type="text" id="nm" placeholder="Name, e.g. Navy light jacket" value="${esc(it.name)}">
+    <label class="field"><span class="small">Name</span><input type="text" id="nm" placeholder="e.g. Navy light jacket" value="${esc(it.name)}" autocapitalize="sentences"></label>
     <div class="row" style="gap:8px;align-items:flex-start">
       <label style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span class="small">Brand (optional)</span><input type="text" id="br" list="brands" placeholder="e.g. Nike" value="${esc(it.brand || "")}" autocomplete="off"></label>
       <label style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span class="small">Model (optional)</span><input type="text" id="md" placeholder="e.g. Air Max 90" value="${esc(it.model || "")}" autocomplete="off"></label></div>
@@ -505,7 +513,7 @@ async function runSync({ quiet = false } = {}) {
 async function syncSection() {
   const st = await gsync.syncState(), cid = await gsync.clientId();
   if (!cid) return `<div class="li"><span class="small">Paste the Google OAuth Client ID once (it is public, not a password).</span></div>
-      <div class="li"><input id="gcid" placeholder="…apps.googleusercontent.com" autocomplete="off" style="flex:1"><button class="link" id="gcidsave">Save</button></div>`;
+      <div class="li"><input type="text" id="gcid" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" autocomplete="off" style="flex:1"><button class="link" id="gcidsave">Save</button></div>`;
   if (!st.connected) return `<div class="li"><span class="small">Keep this phone and your computer in sync through a hidden app folder in your own Google Drive. Only this app can see it.</span></div>
       <div class="li"><span>Google Drive</span><button class="link" id="gconnect">Connect</button></div>`;
   const status = syncMsg || (st.needsConsent ? "Sign in again to keep syncing" : st.lastError ? "Last try failed: " + st.lastError : `Last synced ${ago(st.lastSync)}${st.lastResult ? ` · ${st.lastResult.items} items · ${st.lastResult.photos} photos` : ""}`);
@@ -544,7 +552,7 @@ async function renderSettings(m) {
     <div class="sub">YOUR DAY</div><section class="card list">
       <div class="li"><span>Leave home</span><input type="time" id="lv" value="${esc(s.leave)}"></div>
       <div class="li"><span>Back home</span><input type="time" id="bk" value="${esc(s.back)}"></div>
-      <div class="li" style="flex-wrap:wrap"><span>Work days</span><span class="chips" id="wd">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => `<button class="chip" data-d="${i}" aria-pressed="${s.workDays.includes(i)}" style="min-height:36px;padding:0 10px">${d}</button>`).join("")}</span></div>
+      <div class="li" style="flex-wrap:wrap"><span>Work days</span><span class="chips" id="wd">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => `<button class="chip" data-d="${i}" aria-pressed="${s.workDays.includes(i)}" style="padding:0 10px;min-width:44px">${d}</button>`).join("")}</span></div>
       <div class="li"><span>Long pants on work days</span><button class="chip" id="lp" aria-pressed="${s.longPantsAtWork}">${s.longPantsAtWork ? "On" : "Off"}</button></div>
       <div class="li"><span>Location</span><span class="row"><span class="small">${esc(s.city || `${s.lat.toFixed(2)}, ${s.lon.toFixed(2)}`)}</span><button class="link" id="loc">Use my location</button></span></div></section>
     <div class="sub">COMFORT</div><section class="card list">
@@ -552,7 +560,7 @@ async function renderSettings(m) {
       <div class="li"><span>Reset what the app learned</span><button class="link" id="rst">Reset</button></div></section>
     <div class="sub">CLOUD LABELING (photo import)</div><section class="card list">
       <div class="li"><span>Anthropic API key</span><span class="row"><span class="small" id="keyst">${state.apiKeySet ? "Saved on this phone" : "Not set"}</span></span></div>
-      <div class="li"><input type="password" id="apikey" placeholder="sk-ant-…" autocomplete="off" style="flex:1"><button class="link" id="savekey">Save</button></div>
+      <div class="li"><input type="password" id="apikey" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1"><button class="link" id="savekey">Save</button></div>
       <div class="li"><span class="small">Use a dedicated workspace key with a low monthly limit. Only face-hidden photos are sent.</span>${state.apiKeySet ? '<button class="link muted" id="delkey">Remove</button>' : ""}</div></section>
     <div class="sub">SYNC ACROSS DEVICES</div><section class="card list">${syncHTML}</section>
     <div class="sub">YOUR DATA</div><section class="card list">
