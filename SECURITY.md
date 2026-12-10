@@ -51,3 +51,15 @@ Known residual risks
 | 18 | Error logging | Done | `app_error` events are stored and synced with the analytics log. |
 | 19 | Simultaneous users | Done | Single-user app; tested two devices syncing at the same moment (converges on the next sync, nothing lost) and two tabs (Web Lock). |
 | 20 | Backup restore | Done | Tested Export → Delete everything → Import: all items, photos, wears, ratings and settings restored. |
+
+## Open items (decision pending — Mr. D)
+
+1. **Self-host the model library** (transformers.js 4.3.2 + onnxruntime-web WASM, ~25 MB, Apache-2.0).
+   Today the code is loaded at runtime from cdn.jsdelivr.net; self-hosting removes jsDelivr as a party that could
+   serve altered code. Model weights would still come from Hugging Face (data, not code). No user action needed.
+2. **Move hosting to Cloudflare Pages + a Worker proxy for Claude.** Closes residual risks 1 and 2:
+   the Anthropic key leaves the phone (stored as a Worker secret; Worker checks the Google account and a daily
+   limit), and `_headers` adds full security headers (frame-ancestors, HSTS, nosniff, Permissions-Policy).
+   Also allows a private repo for free. Needs Mr. D (~15 min): Cloudflare account, connect repo, add secret,
+   add the new origin to the Google OAuth client. Local data is per-domain: sync to Drive before moving,
+   then Connect at the new address to restore.
