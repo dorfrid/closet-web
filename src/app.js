@@ -9,7 +9,9 @@ import * as gsync from "./sync.js";
 import * as V from "./validate.js";
 import { recommend, alternatives, personalOffset, summarizeWindow, starterProgress, feelsLike } from "../shared/engine.js";
 
-const APP_VERSION = "0.13.0", SCHEMA = 1, PLATFORM = "web";
+const APP_VERSION = "0.13.1", SCHEMA = 1, PLATFORM = "web";
+// The app moved from GitHub Pages to Cloudflare. The old address shows a notice on every screen.
+const NEW_HOME = "https://closet-web.dorfridman6.workers.dev/";
 const DEFAULT_LOC = { lat: 32.08, lon: 34.78, city: "Tel Aviv" };
 let cfg, state = { tab: "today", items: [], wears: [], ratings: [], settings: null, forecast: null };
 const $ = s => document.querySelector(s);
@@ -179,6 +181,14 @@ async function render() {
   else if (state.tab === "history") renderHistory(m);
   else if (state.tab === "settings") await renderSettings(m);
   hydrateImages(m);
+  if (location.hostname.endsWith("github.io") && !document.querySelector("#moved")) {
+    const d = document.createElement("section");
+    d.id = "moved"; d.className = "card";
+    d.innerHTML = `<h2>Closet has moved</h2><p class="small">This old address is retired. Your data is in Google Drive and appears at the new address after you tap Connect there. On iPhone: open it in Safari, then Share → Add to Home Screen, and delete this icon.</p>
+      <a class="btn primary" href="${NEW_HOME}" rel="noopener">Open the new address</a>`;
+    m.prepend(d);
+    logEvent("old_address_seen", {});
+  }
 }
 
 const ctx = () => ({ sheet, toast, db, cfg, state, render, setTab, logEvent, uid, nowISO, localDate, esc });

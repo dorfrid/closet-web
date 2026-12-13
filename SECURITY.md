@@ -59,7 +59,8 @@ Known residual risks
    serve altered code. Model weights would still come from Hugging Face (data, not code). No user action needed.
 2. ~~Move hosting to Cloudflare Workers~~ — DONE 13 Dec 2026: live at https://closet-web.dorfridman6.workers.dev,
    secrets set, server answers 401 without a Google sign-in, computer migrated (36 items, 64 photos).
-   Still to do: move the iPhone, run one real photo import, then retire the GitHub Pages address. Closes residual risks 1 and 2:
+   iPhone moved and a real photo import passed through the server (13 Dec). The old GitHub Pages address
+   now shows a 'Closet has moved' notice (v0.13.1). Last step: unpublish GitHub Pages once no device uses it. Closes residual risks 1 and 2:
    the Anthropic key leaves the phone (stored as a Worker secret; Worker checks the Google account and a daily
    limit), and `_headers` adds full security headers (frame-ancestors, HSTS, nosniff, Permissions-Policy).
    Also allows a private repo for free. Needs Mr. D (~15 min): Cloudflare account, connect repo, add secret,
