@@ -11,6 +11,9 @@ const GOOGLE_CLIENT_ID = "891048816809-91jh5fq0dbmojo4ebk8g38e4hgs760u8.apps.goo
 const MAX_BODY = 6_000_000;
 const MODEL = /^claude-[a-z0-9.-]{1,60}$/;
 
+// Rebuild each content part with only the fields Anthropic needs; anything else in the request is dropped.
+const clean = p => (p.type === "text" ? { type: "text", text: p.text } : { type: "image", source: { type: "base64", media_type: "image/jpeg", data: p.source.data } });
+
 const reply = (status, message) =>
   new Response(JSON.stringify({ error: { message } }), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -58,7 +61,7 @@ export async function onRequestPost({ request, env }) {
   const r = await fetch(env.ANTHROPIC_URL || "https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: b.model, max_tokens: Math.min(Math.max(1, +b.max_tokens || 1500), 2000), messages: [{ role: "user", content: msg.content }] }),
+    body: JSON.stringify({ model: b.model, max_tokens: Math.min(Math.max(1, +b.max_tokens || 1500), 2000), messages: [{ role: "user", content: msg.content.map(clean) }] }),
   });
   return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }

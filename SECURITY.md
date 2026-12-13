@@ -66,3 +66,12 @@ Known residual risks
    Also allows a private repo for free. Needs Mr. D (~15 min): Cloudflare account, connect repo, add secret,
    add the new origin to the Google OAuth client. Local data is per-domain: sync to Drive before moving,
    then Connect at the new address to restore.
+
+## Audit 13 Dec 2026 (v0.13.2) — active tests with Wrangler + read-only live probes
+- 0 Critical, 0 High. Identity matrix 7/7 blocked; hostile inputs rejected; secret canary found 0 times in responses and logs.
+- Fixed: **G8** prototype keys from Claude's answer (`__proto__`, `constructor`) crashed or entered import grouping —
+  now Map/Set lookups (tests/match.test.mjs). **G7** unknown fields inside content parts were forwarded to Anthropic —
+  parts are now rebuilt with allowed fields only.
+- Open, Medium: **no per-IP limit for anonymous calls** to /api/label (each costs a Worker request and a Google
+  tokeninfo call; the free daily quota is shared with flight-proxy). Fix: a Cloudflare Rate limiting rule on /api/*.
+- Open, Low: unpublish the old GitHub Pages address (still allows a device-stored key).

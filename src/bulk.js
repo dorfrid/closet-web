@@ -179,11 +179,11 @@ async function matchAll(api, entries, failures) {
 // Which new groups are garments already in the closet. Returns { [groupIndex]: itemId }.
 // Only closet items in the same slot (top / bottom / shoes / outer) are sent, as text, never photos.
 async function matchCloset(api, entries, groups, closetItems, cfg, failures) {
-  const byKey = Object.fromEntries(entries.map(e => [e.key, e]));
-  const slot = c => cfg.categories[c]?.slot;
+  const byKey = new Map(entries.map(e => [e.key, e]));
+  const slot = c => (Object.hasOwn(cfg.categories, c) ? cfg.categories[c].slot : undefined);
   const summary = groups.map((g, gi) => {
-    const best = g.map(k => byKey[k]).sort((a, b) => b.area - a.area)[0];
-    return { key: "g" + gi, category: best.category, color: best.color, description: best.description, brand: g.map(k => byKey[k].brand).find(Boolean) || "" };
+    const best = g.map(k => byKey.get(k)).sort((a, b) => b.area - a.area)[0];
+    return { key: "g" + gi, category: best.category, color: best.color, description: best.description, brand: g.map(k => byKey.get(k).brand).find(Boolean) || "" };
   });
   const slots = new Set(summary.map(x => slot(x.category)));
   const closet = closetItems.filter(i => !i.deletedAt && slots.has(slot(i.category)))
@@ -197,10 +197,11 @@ async function matchCloset(api, entries, groups, closetItems, cfg, failures) {
 
 // Keep only matches to real groups and real closet items in the same slot; one closet item per group and vice versa.
 export function sanitizeMatches(matches, summary, closet, slot) {
-  const g = Object.fromEntries(summary.map((x, i) => [x.key, i])), c = Object.fromEntries(closet.map(x => [x.id, x]));
+  // Maps, not plain objects: keys come from Claude's answer and may be "__proto__" or "constructor".
+  const g = new Map(summary.map((x, i) => [x.key, i])), c = new Map(closet.map(x => [x.id, x]));
   const out = {}, used = new Set();
   for (const m of Array.isArray(matches) ? matches : []) {
-    const gi = g[m?.group], item = c[m?.item];
+    const gi = g.get(m?.group), item = c.get(m?.item);
     if (gi === undefined || !item || used.has(item.id) || gi in out) continue;
     if (slot(item.category) !== slot(summary[gi].category)) continue;
     out[gi] = item.id; used.add(item.id);
@@ -227,10 +228,10 @@ export async function discardBulk(ctx) { await ctx.db.del("kv", "bulk:session");
 
 // Every key exactly once; unknown keys dropped; missing keys become their own group; groups never mix slots.
 export function sanitizeGroups(groups, entries) {
-  const byKey = Object.fromEntries(entries.map(e => [e.key, e]));
+  const known = new Set(entries.map(e => e.key)); // a Set: "__proto__" from Claude's answer is just an unknown key
   const seen = new Set(), out = [];
   for (const g of Array.isArray(groups) ? groups : []) {
-    const keep = (Array.isArray(g) ? g : []).filter(k => byKey[k] && !seen.has(k));
+    const keep = (Array.isArray(g) ? g : []).filter(k => typeof k === "string" && known.has(k) && !seen.has(k));
     if (!keep.length) continue;
     keep.forEach(k => seen.add(k));
     out.push(keep);
@@ -241,13 +242,13 @@ export function sanitizeGroups(groups, entries) {
 
 function pieceCheck(ctx, entries, groups, failures, nPhotos, existing = {}) {
   const { sheet, cfg, esc, db, state, uid, nowISO, localDate, logEvent, render, toast } = ctx;
-  const byKey = Object.fromEntries(entries.map(e => [e.key, e]));
+  const byKey = new Map(entries.map(e => [e.key, e]));
   const cards = groups.map((g, gi) => {
-    const members = g.map(k => byKey[k]);
+    const members = g.map(k => byKey.get(k)).filter(Boolean);
     const best = [...members].sort((a, b) => b.area - a.area)[0];
-    const counts = {};
-    members.forEach(m => (counts[m.category] = (counts[m.category] || 0) + 1));
-    const category = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+    const counts = new Map();
+    members.forEach(m => counts.set(m.category, (counts.get(m.category) || 0) + 1));
+    const category = [...counts].sort((a, b) => b[1] - a[1])[0][0];
     const photos = new Set(members.map(m => m.photo)).size;
     const match = existing[gi] ? state.items.find(i => i.id === existing[gi]) : null;
     return { gi, members, best, category, photos, match, include: !!best.crop && !match, url: best.crop ? URL.createObjectURL(best.crop) : null };

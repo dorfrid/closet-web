@@ -17,3 +17,10 @@ test("clip at word boundary", () => {
   assert.ok(c.length <= 240 && c.endsWith("…") && !/ Pro…$/.test(c) && t.startsWith(c.slice(0, -1)), c);
   assert.equal(clip("short", 240), "short");
 });
+const { sanitizeGroups } = await import("../src/bulk.js");
+test("G8: prototype keys from Claude never throw and never become members", () => {
+  for (const bad of ["__proto__", "constructor", "toString", "prototype", "hasOwnProperty"]) {
+    assert.deepEqual(sanitizeMatches([{ group: bad, item: "s1" }, { group: "g0", item: bad }], summary, closet, slot), {});
+    assert.deepEqual(sanitizeGroups([[bad], [bad, "p0g0"]], [{ key: "p0g0" }]), [["p0g0"]]);
+  }
+});
