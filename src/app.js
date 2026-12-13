@@ -4,12 +4,12 @@ import { normalize, removeBackground } from "./images.js";
 import { applyTokens } from "./tokens.js";
 import { S } from "./strings.js";
 import { openBulk, DEFAULT_MODEL, pendingBulk, resumeBulk, discardBulk } from "./bulk.js";
-import { testKey } from "./claude.js";
+import { testKey, PROXY, cloudAccess } from "./claude.js";
 import * as gsync from "./sync.js";
 import * as V from "./validate.js";
 import { recommend, alternatives, personalOffset, summarizeWindow, starterProgress, feelsLike } from "../shared/engine.js";
 
-const APP_VERSION = "0.11.1", SCHEMA = 1, PLATFORM = "web";
+const APP_VERSION = "0.12.0", SCHEMA = 1, PLATFORM = "web";
 const DEFAULT_LOC = { lat: 32.08, lon: 34.78, city: "Tel Aviv" };
 let cfg, state = { tab: "today", items: [], wears: [], ratings: [], settings: null, forecast: null };
 const $ = s => document.querySelector(s);
@@ -78,6 +78,7 @@ async function load() {
     lastPlace: "Outside shade", lastMinutes: 20, ...((await db.kvGet("settings", null)) || {}) };
   if (typeof state.settings.lat !== "number" || typeof state.settings.lon !== "number") Object.assign(state.settings, DEFAULT_LOC, { locSource: "default" });
   state.forecast = await db.kvGet("forecast", null);
+  if (PROXY && (await db.kvGet("anthropic", null))) await db.del("kv", "anthropic"); // server build: no key on the device
   state.apiKeySet = !!(await db.kvGet("anthropic", null))?.key;
   if (state.settings.offsetResetAt) state.ratings = state.ratings.filter(r => r.ts > state.settings.offsetResetAt);
 }
@@ -547,6 +548,9 @@ function wireSync() {
 // ---------- Settings ----------
 async function renderSettings(m) {
   const syncHTML = await syncSection();
+  const ca = PROXY ? await cloudAccess() : null;
+  const cloudHTML = PROXY ? `<div class="li"><span>Closet server</span><span class="small">${ca.ready ? "Ready · the Claude key stays on the server" : ca.signedIn && !ca.hasEmail ? "Needs one more Google permission" : "Sign in with Google to use it"}</span></div>
+      ${ca.ready ? "" : `<div class="li"><span class="small">The sign-in also turns on sync.</span><button class="link" id="cloudsignin">Sign in</button></div>`}` : "";
   const s = state.settings, off = personalOffset(state.ratings, cfg);
   m.innerHTML = `<button class="link" id="back" style="align-self:flex-start">‹ ${S.closet}</button><h1>${S.settings}</h1>
     <div class="sub">YOUR DAY</div><section class="card list">
@@ -558,10 +562,10 @@ async function renderSettings(m) {
     <div class="sub">COMFORT</div><section class="card list">
       <div class="li"><span>You run</span><span class="small">${off === 0 ? "about average" : `${Math.abs(off).toFixed(1)}° ${off < 0 ? "colder" : "warmer"} than average`} · ${state.ratings.length} ratings</span></div>
       <div class="li"><span>Reset what the app learned</span><button class="link" id="rst">Reset</button></div></section>
-    <div class="sub">CLOUD LABELING (photo import)</div><section class="card list">
+    <div class="sub">CLOUD LABELING (photo import)</div><section class="card list">${PROXY ? cloudHTML : `
       <div class="li"><span>Anthropic API key</span><span class="row"><span class="small" id="keyst">${state.apiKeySet ? "Saved on this phone" : "Not set"}</span></span></div>
       <div class="li"><input type="password" id="apikey" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1"><button class="link" id="savekey">Save</button></div>
-      <div class="li"><span class="small">Use a dedicated workspace key with a low monthly limit. Only face-hidden photos are sent.</span>${state.apiKeySet ? '<button class="link muted" id="delkey">Remove</button>' : ""}</div></section>
+      <div class="li"><span class="small">Use a dedicated workspace key with a low monthly limit. Only face-hidden photos are sent.</span>${state.apiKeySet ? '<button class="link muted" id="delkey">Remove</button>' : ""}</div>`}</section>
     <div class="sub">SYNC ACROSS DEVICES</div><section class="card list">${syncHTML}</section>
     <div class="sub">YOUR DATA</div><section class="card list">
       <div class="li"><span>${S.export}</span><button class="link" id="ex">Export</button></div>
@@ -585,13 +589,14 @@ async function renderSettings(m) {
     if (!confirm("Reset the learned offset? Your ratings stay in History and export, but stop affecting suggestions.")) return;
     await saveSettings({ offsetResetAt: nowISO() }); state.ratings = state.ratings.filter(r => r.ts > state.settings.offsetResetAt); render();
   };
-  $("#savekey").onclick = async () => {
+  $("#cloudsignin") && ($("#cloudsignin").onclick = () => gsync.signIn({ consent: ca.signedIn && !ca.hasEmail }));
+  $("#savekey") && ($("#savekey").onclick = async () => {
     const key = $("#apikey").value.trim();
     if (!/^sk-ant-/.test(key)) { toast("That does not look like an Anthropic key"); return; }
     $("#keyst").textContent = "Checking…";
-    try { await testKey(key, DEFAULT_MODEL); await db.kvSet("anthropic", { key, model: DEFAULT_MODEL }); state.apiKeySet = true; toast("Key works and is saved"); render(); }
+    try { await testKey({ mode: "direct", key }, DEFAULT_MODEL); await db.kvSet("anthropic", { key, model: DEFAULT_MODEL }); state.apiKeySet = true; toast("Key works and is saved"); render(); }
     catch (e) { $("#keyst").textContent = "Not saved"; toast(e.message); }
-  };
+  });
   $("#delkey") && ($("#delkey").onclick = async () => { await db.del("kv", "anthropic"); state.apiKeySet = false; render(); });
   wireSync();
   $("#ex").onclick = exportAll;

@@ -17,7 +17,8 @@ import { request } from "./net.js";
 
 // OAuth Client ID is public by design (it identifies the app, it is not a secret). Paste it here or in Settings.
 export const GOOGLE_CLIENT_ID = "891048816809-91jh5fq0dbmojo4ebk8g38e4hgs760u8.apps.googleusercontent.com";
-const SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+// drive.appdata: the hidden app folder. openid + email: lets our server function check who is asking (cloud labeling).
+const SCOPE = "https://www.googleapis.com/auth/drive.appdata openid email";
 const API = "https://www.googleapis.com/drive/v3", UP = "https://www.googleapis.com/upload/drive/v3";
 const KV = "gdrive", REDIRECT_GUARD = "gdrive:redirectAt";
 const RECORD_STORES = ["items", "wears", "ratings", "events"];
@@ -34,14 +35,14 @@ export async function saveClientId(id) { await setState({ clientId: id.trim() })
 function tokenValid(s) { return s.token && s.exp && Date.now() < s.exp - 60e3; }
 
 // ---------- sign-in (redirect flow: works inside a Home Screen app, where popups are unreliable) ----------
-export async function signIn({ silent = false } = {}) {
+export async function signIn({ silent = false, consent = false } = {}) {
   const cid = await clientId();
   if (!cid) throw new Error("No Google Client ID set");
   const st = crypto.randomUUID();
   localStorage.setItem("gdrive:state", JSON.stringify({ st, search: location.search, silent }));
   localStorage.setItem(REDIRECT_GUARD, String(Date.now()));
   const q = new URLSearchParams({ client_id: cid, redirect_uri: redirectURI(), response_type: "token", scope: SCOPE,
-    include_granted_scopes: "true", state: st, prompt: silent ? "none" : "consent" });
+    include_granted_scopes: "true", state: st, prompt: silent ? "none" : consent ? "consent" : "select_account" });
   const s = await syncState();
   if (s.email) q.set("login_hint", s.email);
   location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + q);
@@ -58,7 +59,7 @@ export async function handleRedirect() {
   if (!saved || h.get("state") !== saved.st) return null; // not ours, or forged
   if (h.get("error")) { await setState({ token: null, exp: 0, needsConsent: h.get("error") !== "access_denied" ? true : false }); return "needs-consent"; }
   const token = h.get("access_token"), exp = Date.now() + (+h.get("expires_in") || 3600) * 1000;
-  await setState({ connected: true, token, exp, needsConsent: false });
+  await setState({ connected: true, token, exp, scope: h.get("scope") || "", needsConsent: false });
   return "connected";
 }
 
@@ -71,6 +72,12 @@ export async function renewIfNeeded() {
   if (!navigator.onLine) return false;
   await signIn({ silent: true });
   return true;
+}
+
+// A Google access token for our server function, or null. hasEmail: the token carries the email scope.
+export async function googleToken() {
+  const s = await syncState();
+  return s.connected && tokenValid(s) ? { token: s.token, exp: s.exp, hasEmail: /\bemail\b|userinfo\.email/.test(s.scope || "") } : null;
 }
 
 export async function disconnect() {

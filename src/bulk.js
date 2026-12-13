@@ -3,7 +3,8 @@
 import * as V from "./validate.js";
 import { normalize } from "./images.js";
 import { loadSegmenter, blobToCanvas, parseClothes, hideFaces, cutRegion, analyzePeople, isolatePerson, candidateNear } from "./vision.js";
-import { labelPhoto, matchGarments } from "./claude.js";
+import { labelPhoto, matchGarments, cloudAccess } from "./claude.js";
+import { signIn } from "./sync.js";
 
 // Phones have far less memory for the model than computers.
 const MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
@@ -12,11 +13,17 @@ export const DEFAULT_MODEL = "claude-sonnet-5-5";
 
 export async function openBulk(ctx) {
   const { sheet, db, setTab, esc } = ctx;
-  const api = await db.kvGet("anthropic", null);
-  if (!api?.key) {
+  const api = await cloudAccess();
+  if (!api.ready) {
+    const proxy = api.mode === "proxy";
     sheet(`<h2>Import from your photos</h2>
-      <p class="small">This needs your own Anthropic API key, saved only on this phone. Add it in Settings → Cloud labeling.</p>
-      <button class="btn primary" id="go">Open Settings</button>`, (el, close) => (el.querySelector("#go").onclick = () => { close(); setTab("settings"); }));
+      <p class="small">${proxy
+        ? (api.signedIn && !api.hasEmail ? "Cloud labeling needs one more Google permission (your email address), so the Closet server knows it is you." : "Cloud labeling runs on the Closet server. Sign in with Google first; the sign-in also turns on sync.")
+        : "This needs your own Anthropic API key, saved only on this phone. Add it in Settings → Cloud labeling."}</p>
+      <button class="btn primary" id="go">${proxy ? "Sign in with Google" : "Open Settings"}</button>`, (el, close) => (el.querySelector("#go").onclick = () => {
+        if (proxy) return signIn({ consent: api.signedIn && !api.hasEmail });
+        close(); setTab("settings");
+      }));
     return;
   }
   sheet(`<h2>Import from your photos</h2>
@@ -56,7 +63,7 @@ async function run(ctx, files, api) {
     if ((await hideFaces(canvas, parsed)) < 0) { failures.push({ photo: i + 1, error: "No person found" }); return; }
     say(`Photo ${i + 1} of ${files.length}: naming garments`);
     const b64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
-    const { garments = [] } = await labelPhoto(api.key, api.model || DEFAULT_MODEL, b64, categories);
+    const { garments = [] } = await labelPhoto(api, api.model || DEFAULT_MODEL, b64, categories);
     const cuts = {};
     for (const g of ["upper", "lower", "shoes"]) cuts[g] = await cutRegion(canvas, parsed, g);
     (Array.isArray(garments) ? garments : []).slice(0, 12).map(g => V.garment(g, cfg)).forEach((g, j) => {
@@ -160,7 +167,7 @@ async function matchAll(api, entries, failures) {
   let groups = entries.map(e => [e.key]);
   if (entries.length > 1) {
     try {
-      const res = await matchGarments(api.key, api.model || DEFAULT_MODEL, entries.map(({ key, category, color, description }) => ({ key, category, color, description })));
+      const res = await matchGarments(api, api.model || DEFAULT_MODEL, entries.map(({ key, category, color, description }) => ({ key, category, color, description })));
       groups = sanitizeGroups(res.groups, entries);
     } catch (e) { failures.push({ photo: "matching", error: e.message }); }
   }
@@ -174,9 +181,9 @@ export async function pendingBulk(ctx) {
 }
 export async function resumeBulk(ctx) {
   const s = await pendingBulk(ctx);
-  const api = await ctx.db.kvGet("anthropic", null);
+  const api = await cloudAccess();
   if (!s) return;
-  if (!api?.key) { ctx.toast("Add your API key in Settings to finish matching"); return; }
+  if (!api.ready) { ctx.toast(api.mode === "proxy" ? "Sign in with Google (Settings → Sync) to finish matching" : "Add your API key in Settings to finish matching"); return; }
   const failures = [];
   const groups = await matchAll(api, s.entries, failures);
   pieceCheck(ctx, s.entries, groups, failures, s.done);
