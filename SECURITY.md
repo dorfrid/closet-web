@@ -77,3 +77,8 @@ Known residual risks
   Residual, Low: a flood still counts toward the Worker's daily request quota; only a WAF rule in front of the
   Worker (needs a custom domain on Cloudflare) stops that.
 - Open, Low: unpublish the old GitHub Pages address (still allows a device-stored key).
+
+## Live pentest 13 Dec 2026 (read-only probes on production + local Wrangler harness)
+- 0 Critical, 0 High. OAuth foreign redirect_uri blocked by Google; TLS 1.2/1.3 only; 24 sensitive paths 404; no CORS.
+- Low, deferred: daily-cap race (8 of 12 parallel calls passed a cap of 3, local). Fix before opening to other users.
+- Low: old GitHub Pages address serves repo docs and config (repo is public anyway) — unpublish.

@@ -31,3 +31,6 @@ Owner: **D** = Mr. D, **C** = Claude.
 18. Canvas screens not drawn yet: outfit builder, item detail, packing.
 19. Gemini group-photo experiment — result never received.
 20. Legal, privacy and business model — deferred by decision.
+21. Daily-cap race (pentest L2, Low): parallel requests can pass the per-account cap (KV is not atomic).
+    Deferred: only the allowed account can trigger it, imports call one at a time, and the $5 org cap bounds it.
+    **Trigger to fix:** before the app is opened to other users → atomic counter (Durable Object).
