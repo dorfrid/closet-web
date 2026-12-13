@@ -72,6 +72,8 @@ Known residual risks
 - Fixed: **G8** prototype keys from Claude's answer (`__proto__`, `constructor`) crashed or entered import grouping —
   now Map/Set lookups (tests/match.test.mjs). **G7** unknown fields inside content parts were forwarded to Anthropic —
   parts are now rebuilt with allowed fields only.
-- Open, Medium: **no per-IP limit for anonymous calls** to /api/label (each costs a Worker request and a Google
-  tokeninfo call; the free daily quota is shared with flight-proxy). Fix: a Cloudflare Rate limiting rule on /api/*.
+- Fixed (v0.13.3): **per-IP limit on /api/*** — 30 requests / 60 s per IP (Workers Rate Limiting binding), checked
+  before any Google or Anthropic call (tested: request 31 → 429, other IPs unaffected, static pages unaffected).
+  Residual, Low: a flood still counts toward the Worker's daily request quota; only a WAF rule in front of the
+  Worker (needs a custom domain on Cloudflare) stops that.
 - Open, Low: unpublish the old GitHub Pages address (still allows a device-stored key).

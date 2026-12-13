@@ -7,7 +7,7 @@ Owner: **D** = Mr. D, **C** = Claude.
 2. **D** — Delete the duplicate imported "Blue shorts" (broken cut-out); keep the manual Speedo item.
 3. **D** — Real-Claude check of duplicate detection: import the same shorts photo again → expect "Already in your closet".
 4. **D** — iPhone: open the app from the new Home Screen icon and confirm items appear (Connect again inside the app if empty).
-5. **D** — Security M1: Cloudflare Rate limiting rule on `/api/*` (30 req / 10 s per IP). If unavailable on workers.dev → **C** adds a per-IP limit in code.
+5. ~~Security M1: per-IP rate limit~~ — done in code (v0.13.3). Residual: a WAF rule would also need a custom domain.
 
 ## Soon
 6. **D** — Unpublish the old GitHub Pages address (repo Settings → Pages) about a week after all devices moved. (Security L3)

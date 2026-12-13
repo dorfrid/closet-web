@@ -15,5 +15,7 @@
   },
   // Daily call counter. No id: Wrangler creates the namespace on first deploy.
   "kv_namespaces": [{ "binding": "USAGE" }],
+  // Per-IP limit on /api/*, checked before any other work (no Google or Anthropic call when over the limit).
+  "ratelimits": [{ "name": "IP_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
   "observability": { "enabled": true }
 }
