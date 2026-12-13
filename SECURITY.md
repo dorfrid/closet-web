@@ -73,7 +73,8 @@ Known residual risks
   now Map/Set lookups (tests/match.test.mjs). **G7** unknown fields inside content parts were forwarded to Anthropic —
   parts are now rebuilt with allowed fields only.
 - Fixed (v0.13.3): **per-IP limit on /api/*** — 30 requests / 60 s per IP (Workers Rate Limiting binding), checked
-  before any Google or Anthropic call (tested: request 31 → 429, other IPs unaffected, static pages unaffected).
+  before any Google or Anthropic call (tested locally: request 31 → 429; verified LIVE 13 Dec from Mr. D's browser:
+  31× 401 then 429; other IPs and static pages unaffected).
   Residual, Low: a flood still counts toward the Worker's daily request quota; only a WAF rule in front of the
   Worker (needs a custom domain on Cloudflare) stops that.
 - Open, Low: unpublish the old GitHub Pages address (still allows a device-stored key).

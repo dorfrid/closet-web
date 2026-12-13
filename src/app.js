@@ -9,7 +9,7 @@ import * as gsync from "./sync.js";
 import * as V from "./validate.js";
 import { recommend, alternatives, personalOffset, summarizeWindow, starterProgress, feelsLike } from "../shared/engine.js";
 
-const APP_VERSION = "0.13.4", SCHEMA = 1, PLATFORM = "web";
+const APP_VERSION = "0.13.5", SCHEMA = 1, PLATFORM = "web";
 // The app moved from GitHub Pages to Cloudflare. The old address shows a notice on every screen.
 const NEW_HOME = "https://closet-web.dorfridman6.workers.dev/";
 const DEFAULT_LOC = { lat: 32.08, lon: 34.78, city: "Tel Aviv" };
