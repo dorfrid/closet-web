@@ -57,8 +57,8 @@ Known residual risks
 1. **Self-host the model library** (transformers.js 4.3.2 + onnxruntime-web WASM, ~25 MB, Apache-2.0).
    Today the code is loaded at runtime from cdn.jsdelivr.net; self-hosting removes jsDelivr as a party that could
    serve altered code. Model weights would still come from Hugging Face (data, not code). No user action needed.
-2. **Move hosting to Cloudflare Pages + a Worker proxy for Claude.** — CODE READY (v0.12.0, tested locally with
-   Wrangler); waiting for the one-time setup in `docs/CLOUDFLARE_SETUP.md`. Closes residual risks 1 and 2:
+2. **Move hosting to Cloudflare Workers (static assets + /api/label).** — CODE READY (v0.12.0, tested locally with
+   Wrangler in Pages and Workers modes); waiting for the one-time setup in `docs/CLOUDFLARE_SETUP.md`. Closes residual risks 1 and 2:
    the Anthropic key leaves the phone (stored as a Worker secret; Worker checks the Google account and a daily
    limit), and `_headers` adds full security headers (frame-ancestors, HSTS, nosniff, Permissions-Policy).
    Also allows a private repo for free. Needs Mr. D (~15 min): Cloudflare account, connect repo, add secret,

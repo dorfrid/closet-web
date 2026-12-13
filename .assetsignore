@@ -1,0 +1,13 @@
+# Not served as static files
+.git
+.wrangler
+node_modules
+.dev.vars*
+wrangler.jsonc
+worker
+functions
+tests
+docs
+*.md
+.assetsignore
+.gitignore

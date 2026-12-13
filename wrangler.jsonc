@@ -1,0 +1,19 @@
+// Cloudflare Workers config: static assets (the app) + one Worker route (/api/*) for cloud labeling.
+// Secrets are set in the dashboard (Worker → Settings → Variables and Secrets) and survive deploys.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "closet-web",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "keep_vars": true,
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "none"
+  },
+  // Daily call counter. No id: Wrangler creates the namespace on first deploy.
+  "kv_namespaces": [{ "binding": "USAGE" }],
+  "observability": { "enabled": true }
+}
