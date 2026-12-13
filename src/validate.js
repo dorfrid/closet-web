@@ -7,6 +7,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const TS = /^\d{4}-\d{2}-\d{2}T[0-9:.+\-Z]{5,30}$/;
 
+// Cut long text at a word boundary and mark it, instead of mid-word.
+export const clip = (v, max) => { const t = str(v, 4000); if (t.length <= max) return t; const c = t.slice(0, max - 1); const i = c.lastIndexOf(" "); return (i > max * 0.6 ? c.slice(0, i) : c).replace(/[\s,.;:-]+$/, "") + "…"; };
 export const isId = v => typeof v === "string" && ID.test(v);
 const isCat = (v, cfg) => typeof v === "string" && Object.hasOwn(cfg.categories, v);
 const str = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "");
@@ -19,7 +21,7 @@ export function item(r, cfg) {
   if (!r || !isId(r.id) || !isCat(r.category, cfg)) return null;
   return {
     id: r.id, category: r.category, name: str(r.name, 60), brand: str(r.brand, 40), model: str(r.model, 40),
-    description: str(r.description, 240), photoId: isId(r.photoId) ? r.photoId : null,
+    description: clip(r.description, 240), photoId: isId(r.photoId) ? r.photoId : null,
     status: oneOf(r.status, ["clean", "laundry"], "clean"), source: str(r.source, 24) || null,
     createdAt: ts(r.createdAt), updatedAt: ts(r.updatedAt), deletedAt: ts(r.deletedAt),
   };
@@ -96,7 +98,7 @@ export function imageBlob(b) {
 export function garment(g, cfg) {
   if (!g || !isCat(g.category, cfg)) return null;
   return {
-    category: g.category, color: str(g.color, 30), description: str(g.description, 240), brand: str(g.brand, 40),
+    category: g.category, color: str(g.color, 30), description: clip(g.description, 240), brand: str(g.brand, 40),
     visibility: oneOf(g.visibility, ["full", "partial", "hidden"], "partial"), outermost: g.outermost === true,
   };
 }

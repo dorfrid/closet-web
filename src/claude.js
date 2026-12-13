@@ -85,6 +85,18 @@ If unsure about a garment, still list it with the closest category.`;
 }
 
 // list: [{ key, category, color, description }] → { groups: [[key, ...], ...] } (same physical item)
+// New garments vs the existing closet. groups: [{key, category, color, description, brand}],
+// closet: [{id, category, name, brand, description}]. Text only, no photos. Returns {"matches":[{"group":"g0","item":"<id>"}]}.
+export async function matchExisting(api, model, groups, closet) {
+  const prompt = `A man is importing garments from photos. Some may already be in his closet.
+For each NEW garment, decide whether it is the SAME physical item as one CLOSET item (same category family, same color, details agree; a brand on both must match).
+Similar but different items (another pair of blue jeans) are NOT the same. When unsure, do not match. Each closet item can match at most one new garment.
+Return only JSON: {"matches":[{"group":"<new key>","item":"<closet id>"}]} listing only confident matches (can be empty).
+NEW: ${JSON.stringify(groups)}
+CLOSET: ${JSON.stringify(closet)}`;
+  return call(api, model, [{ type: "text", text: prompt }], 1500);
+}
+
 export async function matchGarments(api, model, list) {
   const prompt = `Below are garments detected in different photos of the same man. Group entries that are the SAME physical item (not just similar).
 Only group when category is compatible and the color and distinguishing details agree. When unsure, keep them separate.

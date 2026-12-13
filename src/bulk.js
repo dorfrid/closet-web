@@ -3,7 +3,7 @@
 import * as V from "./validate.js";
 import { normalize } from "./images.js";
 import { loadSegmenter, blobToCanvas, parseClothes, hideFaces, cutRegion, analyzePeople, isolatePerson, candidateNear } from "./vision.js";
-import { labelPhoto, matchGarments, cloudAccess } from "./claude.js";
+import { labelPhoto, matchGarments, matchExisting, cloudAccess } from "./claude.js";
 import { signIn } from "./sync.js";
 
 // Phones have far less memory for the model than computers.
@@ -125,10 +125,12 @@ async function run(ctx, files, api) {
     }
     say("Matching the same garment across photos…", 0.92);
     const groups = await matchAll(api, entries, failures);
+    say("Checking against your closet…", 0.96);
+    const existing = await matchCloset(api, entries, groups, ctx.state.items, ctx.cfg, failures);
     closeProgress();
     logEvent("bulk_processed", { photos: files.length, garments: entries.length, groups: groups.length, failures: failures.length, groupPhotos: deferred.length, skippedTouching, ms: Math.round(performance.now() - t0) });
     if (skippedTouching) failures.push({ photo: "group", error: `${skippedTouching} group photo(s) skipped: people too close to separate` });
-    pieceCheck(ctx, entries, groups, failures, files.length);
+    pieceCheck(ctx, entries, groups, failures, files.length, existing);
   } catch (e) {
     closeProgress(); toast("Import stopped: " + e.message); logEvent("capture_abandoned", { stage: "bulk", error: e.message.slice(0, 80) });
   }
@@ -174,6 +176,38 @@ async function matchAll(api, entries, failures) {
   return groups;
 }
 
+// Which new groups are garments already in the closet. Returns { [groupIndex]: itemId }.
+// Only closet items in the same slot (top / bottom / shoes / outer) are sent, as text, never photos.
+async function matchCloset(api, entries, groups, closetItems, cfg, failures) {
+  const byKey = Object.fromEntries(entries.map(e => [e.key, e]));
+  const slot = c => cfg.categories[c]?.slot;
+  const summary = groups.map((g, gi) => {
+    const best = g.map(k => byKey[k]).sort((a, b) => b.area - a.area)[0];
+    return { key: "g" + gi, category: best.category, color: best.color, description: best.description, brand: g.map(k => byKey[k].brand).find(Boolean) || "" };
+  });
+  const slots = new Set(summary.map(x => slot(x.category)));
+  const closet = closetItems.filter(i => !i.deletedAt && slots.has(slot(i.category)))
+    .map(i => ({ id: i.id, category: i.category, name: i.name || "", brand: i.brand || "", description: (i.description || "").slice(0, 160) }));
+  if (!closet.length) return {};
+  try {
+    const res = await matchExisting(api, api.model || DEFAULT_MODEL, summary, closet);
+    return sanitizeMatches(res?.matches, summary, closet, slot);
+  } catch (e) { failures.push({ photo: "closet", error: "Could not compare with your closet, so check for duplicates: " + e.message }); return {}; }
+}
+
+// Keep only matches to real groups and real closet items in the same slot; one closet item per group and vice versa.
+export function sanitizeMatches(matches, summary, closet, slot) {
+  const g = Object.fromEntries(summary.map((x, i) => [x.key, i])), c = Object.fromEntries(closet.map(x => [x.id, x]));
+  const out = {}, used = new Set();
+  for (const m of Array.isArray(matches) ? matches : []) {
+    const gi = g[m?.group], item = c[m?.item];
+    if (gi === undefined || !item || used.has(item.id) || gi in out) continue;
+    if (slot(item.category) !== slot(summary[gi].category)) continue;
+    out[gi] = item.id; used.add(item.id);
+  }
+  return out;
+}
+
 // Unfinished import (e.g. iOS closed the app): review what was saved.
 export async function pendingBulk(ctx) {
   const s = await ctx.db.kvGet("bulk:session", null);
@@ -186,7 +220,8 @@ export async function resumeBulk(ctx) {
   if (!api.ready) { ctx.toast(api.mode === "proxy" ? "Sign in with Google (Settings → Sync) to finish matching" : "Add your API key in Settings to finish matching"); return; }
   const failures = [];
   const groups = await matchAll(api, s.entries, failures);
-  pieceCheck(ctx, s.entries, groups, failures, s.done);
+  const existing = await matchCloset(api, s.entries, groups, ctx.state.items, ctx.cfg, failures);
+  pieceCheck(ctx, s.entries, groups, failures, s.done, existing);
 }
 export async function discardBulk(ctx) { await ctx.db.del("kv", "bulk:session"); }
 
@@ -204,7 +239,7 @@ export function sanitizeGroups(groups, entries) {
   return out;
 }
 
-function pieceCheck(ctx, entries, groups, failures, nPhotos) {
+function pieceCheck(ctx, entries, groups, failures, nPhotos, existing = {}) {
   const { sheet, cfg, esc, db, state, uid, nowISO, localDate, logEvent, render, toast } = ctx;
   const byKey = Object.fromEntries(entries.map(e => [e.key, e]));
   const cards = groups.map((g, gi) => {
@@ -214,29 +249,42 @@ function pieceCheck(ctx, entries, groups, failures, nPhotos) {
     members.forEach(m => (counts[m.category] = (counts[m.category] || 0) + 1));
     const category = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
     const photos = new Set(members.map(m => m.photo)).size;
-    return { gi, members, best, category, photos, include: !!best.crop, url: best.crop ? URL.createObjectURL(best.crop) : null };
-  }).sort((a, b) => (b.include - a.include) || (b.photos - a.photos));
+    const match = existing[gi] ? state.items.find(i => i.id === existing[gi]) : null;
+    return { gi, members, best, category, photos, match, include: !!best.crop && !match, url: best.crop ? URL.createObjectURL(best.crop) : null };
+  }).sort((a, b) => (!!a.match - !!b.match) || (b.include - a.include) || (b.photos - a.photos));
+  const nNew = cards.filter(c => !c.match).length, nOld = cards.length - nNew;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const opts = sel => Object.entries(cfg.categories).map(([k, c]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${c.label}</option>`).join("");
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-  sheet(`<div class="row"><h2>Found ${cards.length} garments in ${nPhotos} photos</h2></div>
-    <p class="small">Uncheck anything wrong. Items without a clear cut-out start unchecked; you can photograph them later.</p>
+  sheet(`<div class="row"><h2>Found ${plural(cards.length, "garment")} in ${plural(nPhotos, "photo")}</h2></div>
+    <p class="small">${nOld ? `${plural(nOld, "garment")} ${nOld === 1 ? "is" : "are"} already in your closet and won't be added again. ` : ""}Uncheck anything wrong. Items without a clear cut-out start unchecked; you can photograph them later.</p>
     ${failures.length ? `<p class="small warm">${failures.map(f => esc(typeof f.photo === "number" ? `Photo ${f.photo}: ${f.error}` : f.error)).join("<br>")}</p>` : ""}
     <div class="list">${cards.map(c => `<div class="li" style="align-items:flex-start;padding:8px 0">
       <label style="display:flex;gap:12px;align-items:flex-start;flex:1;min-width:0">
-        <input type="checkbox" data-inc="${c.gi}" ${c.include ? "checked" : ""} style="width:24px;height:24px;margin-top:20px;flex:none">
+        <input type="checkbox" data-inc="${c.gi}" ${c.include ? "checked" : ""} ${c.match ? 'hidden' : ""} style="width:24px;height:24px;margin-top:20px;flex:none">
         <span class="tile" style="width:72px;flex:none"><span class="img">${c.url ? `<img alt="" src="${c.url}">` : '<span class="ph">No clear photo</span>'}</span></span>
         <span style="display:flex;flex-direction:column;gap:4px;min-width:0">
           <b style="font-size:15px">${esc(cap(c.best.color))} ${esc(cfg.categories[c.category].label.toLowerCase())}</b>
           <span class="small">${esc(c.best.description)}</span>
           <span class="small">In ${c.photos} photo${c.photos > 1 ? "s" : ""}</span>
           ${c.members.every(m => m.group) ? '<span class="small">From group photos only</span>' : ""}
+          ${c.match ? `<span class="small acc">Already in your closet: ${esc(c.match.name || cfg.categories[c.match.category]?.label || "item")}${c.match.brand ? " · " + esc(c.match.brand) : ""}</span>
+          <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-new="${c.gi}" style="width:20px;height:20px"> It's a different item, add it</label>` : ""}
           <select data-cat="${c.gi}" style="min-height:36px">${opts(c.category)}</select>
         </span></label></div>`).join("")}</div>
     <label class="li" style="gap:12px"><span class="small">Also log these as worn on the photo dates</span><input type="checkbox" id="logdays" style="width:24px;height:24px"></label>
     <button class="btn primary" id="add">Add selected items</button>`, (el, close) => {
     el.querySelector("#add").onclick = async () => {
-      const chosen = cards.filter(c => el.querySelector(`[data-inc="${c.gi}"]`).checked);
+      const isNew = c => (c.match ? el.querySelector(`[data-new="${c.gi}"]`).checked : el.querySelector(`[data-inc="${c.gi}"]`).checked);
+      const chosen = cards.filter(isNew);
+      const kept = cards.filter(c => c.match && !isNew(c));
       const idByGroup = {};
+      // Already owned: reuse the closet item; fill a missing brand from the photo.
+      for (const c of kept) {
+        idByGroup[c.gi] = c.match.id;
+        const brand = c.members.find(m => m.brand)?.brand;
+        if (brand && !c.match.brand) { Object.assign(c.match, { brand, updatedAt: nowISO() }); await db.put("items", c.match); }
+      }
       for (const c of chosen) {
         const category = el.querySelector(`[data-cat="${c.gi}"]`).value;
         let photoId = null;
@@ -248,7 +296,7 @@ function pieceCheck(ctx, entries, groups, failures, nPhotos) {
       let days = 0;
       if (el.querySelector("#logdays").checked) {
         const perDate = {};
-        for (const c of chosen) for (const m of c.members) {
+        for (const c of [...chosen, ...kept]) for (const m of c.members) {
           const d = localDate(new Date(m.date));
           (perDate[d] ||= new Set()).add(idByGroup[c.gi]);
         }
@@ -259,10 +307,10 @@ function pieceCheck(ctx, entries, groups, failures, nPhotos) {
         }
       }
       await db.kvSet("suggest:" + localDate(), null);
-      logEvent("bulk_import_done", { found: cards.length, added: chosen.length, days });
+      logEvent("bulk_import_done", { found: cards.length, added: chosen.length, alreadyOwned: kept.length, days });
       cards.forEach(c => c.url && URL.revokeObjectURL(c.url));
       await db.del("kv", "bulk:session");
-      close(); toast(`Added ${chosen.length} items${days ? `, ${days} days logged` : ""}`); render();
+      close(); toast(`Added ${plural(chosen.length, "item")}${kept.length ? ` · ${kept.length} already owned` : ""}${days ? ` · ${plural(days, "day")} logged` : ""}`); render();
     };
   });
 }

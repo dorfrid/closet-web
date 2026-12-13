@@ -9,7 +9,7 @@ import * as gsync from "./sync.js";
 import * as V from "./validate.js";
 import { recommend, alternatives, personalOffset, summarizeWindow, starterProgress, feelsLike } from "../shared/engine.js";
 
-const APP_VERSION = "0.12.0", SCHEMA = 1, PLATFORM = "web";
+const APP_VERSION = "0.13.0", SCHEMA = 1, PLATFORM = "web";
 const DEFAULT_LOC = { lat: 32.08, lon: 34.78, city: "Tel Aviv" };
 let cfg, state = { tab: "today", items: [], wears: [], ratings: [], settings: null, forecast: null };
 const $ = s => document.querySelector(s);
@@ -190,8 +190,8 @@ async function bulkBanner(m) {
   if (!pend) return;
   const d = document.createElement("section");
   d.className = "card";
-  d.innerHTML = `<h2>Unfinished photo import</h2><p class="small">${pend.done} of ${pend.total} photos were processed before the app closed. Review them now, or discard.</p>
-    <button class="btn primary" id="bk-r">Review ${pend.done} photos</button><button class="btn" id="bk-d">Discard</button>`;
+  d.innerHTML = `<h2>Unfinished photo import</h2><p class="small">${pend.done} of ${pend.total} photo${pend.total === 1 ? " was" : "s were"} processed before the app closed. Review ${pend.done === 1 ? "it" : "them"} now, or discard.</p>
+    <button class="btn primary" id="bk-r">Review ${pend.done} photo${pend.done === 1 ? "" : "s"}</button><button class="btn" id="bk-d">Discard</button>`;
   m.querySelector("header").after(d);
   d.querySelector("#bk-r").onclick = () => resumeBulk(ctx());
   d.querySelector("#bk-d").onclick = async () => { await discardBulk(ctx()); render(); };
