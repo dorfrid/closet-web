@@ -5,7 +5,7 @@ browser (IndexedDB) and, optionally, in the user's own Google Drive app folder.
 
 | # | Check | Status | How |
 |---|---|---|---|
-| 1 | Hide API keys | Done | The Anthropic key is typed into Settings and stored only on the device; it is not in the code, the export file or the sync. |
+| 1 | Hide API keys | Done | Cloudflare build: the Anthropic key is a Worker secret and never reaches a device (any old key on the device is deleted). Old GitHub build: key typed into Settings, device only. |
 | 2 | Env variables | N/A | No server and no build secrets. The Google OAuth Client ID is a public identifier by design. |
 | 3 | Keys in git | Done | Full history scanned for Anthropic, Google, GitHub and private-key patterns: none. |
 | 4 | Admin routes | N/A | No server routes. |
@@ -21,7 +21,7 @@ browser (IndexedDB) and, optionally, in the user's own Google Drive app folder.
 | 14 | CSRF | N/A | No cookies or server. OAuth `state` protects the sign-in round-trip. |
 | 15 | CORS | N/A | We only call third-party APIs; CSP `connect-src` lists the exact hosts allowed. |
 | 16 | HTTPS | Done | GitHub Pages redirects http → https (301). |
-| 17 | Security headers | Partial | GitHub Pages cannot send custom headers. Meta CSP, `referrer: no-referrer`, and a framing check (page refuses to run inside a frame) cover what is possible. Full headers need a host such as Cloudflare Pages. |
+| 17 | Security headers | Done (Cloudflare) | Live at closet-web.dorfridman6.workers.dev: CSP with frame-ancestors 'none', X-Frame-Options DENY, nosniff, HSTS, Referrer-Policy, Permissions-Policy, COOP (verified with curl, 13 Dec 2026). The old GitHub Pages address keeps the partial meta-tag set. |
 | 18 | Secure cookies | N/A | No cookies. |
 | 19 | Debug mode | Done | No debug logging in the code. |
 | 20 | Prod settings | Done | Pinned library version (transformers.js 4.3.2), service worker revalidates on every open. |
@@ -57,8 +57,9 @@ Known residual risks
 1. **Self-host the model library** (transformers.js 4.3.2 + onnxruntime-web WASM, ~25 MB, Apache-2.0).
    Today the code is loaded at runtime from cdn.jsdelivr.net; self-hosting removes jsDelivr as a party that could
    serve altered code. Model weights would still come from Hugging Face (data, not code). No user action needed.
-2. **Move hosting to Cloudflare Workers (static assets + /api/label).** — CODE READY (v0.12.0, tested locally with
-   Wrangler in Pages and Workers modes); waiting for the one-time setup in `docs/CLOUDFLARE_SETUP.md`. Closes residual risks 1 and 2:
+2. ~~Move hosting to Cloudflare Workers~~ — DONE 13 Dec 2026: live at https://closet-web.dorfridman6.workers.dev,
+   secrets set, server answers 401 without a Google sign-in, computer migrated (36 items, 64 photos).
+   Still to do: move the iPhone, run one real photo import, then retire the GitHub Pages address. Closes residual risks 1 and 2:
    the Anthropic key leaves the phone (stored as a Worker secret; Worker checks the Google account and a daily
    limit), and `_headers` adds full security headers (frame-ancestors, HSTS, nosniff, Permissions-Policy).
    Also allows a private repo for free. Needs Mr. D (~15 min): Cloudflare account, connect repo, add secret,
