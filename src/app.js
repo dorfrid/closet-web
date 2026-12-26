@@ -9,7 +9,7 @@ import * as gsync from "./sync.js";
 import * as V from "./validate.js";
 import { recommend, alternatives, personalOffset, summarizeWindow, starterProgress, feelsLike } from "../shared/engine.js";
 
-const APP_VERSION = "0.13.5", SCHEMA = 1, PLATFORM = "web";
+const APP_VERSION = "0.14.0", SCHEMA = 1, PLATFORM = "web";
 // The app moved from GitHub Pages to Cloudflare. The old address shows a notice on every screen.
 const NEW_HOME = "https://closet-web.dorfridman6.workers.dev/";
 const DEFAULT_LOC = { lat: 32.08, lon: 34.78, city: "Tel Aviv" };
@@ -133,12 +133,17 @@ function engineInput(extra = {}) {
     wears: state.wears.map(x => ({ date: x.date, itemIds: x.itemIds })),
     constraints: { longPants: state.settings.longPantsAtWork && isWorkDay() }, ...extra };
 }
+// A saved suggestion records whether it was built from a real forecast. One built on the assumed
+// mild-day window is dropped as soon as a forecast is available, so Today never keeps a guess.
+const forecastKnown = () => engineInput().windowKnown;
+const saveSuggestion = (r, exclude) => db.kvSet("suggest:" + localDate(), { ...r, exclude, windowKnown: forecastKnown(), app: APP_VERSION });
 async function todaySuggestion(reset = false) {
   const key = "suggest:" + localDate();
   let s = reset ? null : await db.kvGet(key, null);
-  if (s && s.app === APP_VERSION && s.outfit && Object.values(s.outfit).every(id => !id || itemById(id))) return s;
+  const stale = s && s.windowKnown === false && forecastKnown();
+  if (s && !stale && s.app === APP_VERSION && s.outfit && Object.values(s.outfit).every(id => !id || itemById(id))) return s;
   const r = recommend(engineInput({ exclude: s?.exclude || [] }), cfg);
-  s = { ...r, exclude: s?.exclude || [], app: APP_VERSION };
+  s = { ...r, exclude: s?.exclude || [], windowKnown: forecastKnown(), app: APP_VERSION };
   await db.kvSet(key, s);
   if (r.status === "ok") logEvent("outfit_shown", { surface: "app", effC: r.effC, required: r.requiredWarmth });
   return s;
@@ -242,6 +247,7 @@ async function renderTodayInner(m) {
     const work = state.settings.longPantsAtWork && isWorkDay();
     outfitHTML = `<section class="card"><div class="row"><h2>Today's outfit</h2><span class="small">${work ? "Work day · long pants" : S.tapSwap}</span></div>
       <div class="grid2 outfit">${tiles}</div>
+      ${sug.windowKnown === false ? `<p class="small warm" role="status">No forecast yet, so this outfit assumes a mild day. Tap Refresh once you're online.</p>` : ""}
       ${sug.shortfall > 0 ? `<p class="small warm">Your closet is short on warm layers for a feels-like ${deg(sug.effC)}. Add a sweater or jacket.</p>` : ""}
       ${wornToday ? `<div class="row"><span class="acc">✓ ${S.loggedToday}</span><button class="link muted" id="unwear">${S.undo}</button></div>`
         : `<button class="btn primary" id="wear">${S.wearing}</button><button class="btn" id="another">${S.another}</button>`}</section>`;
@@ -275,7 +281,7 @@ async function another() {
   let r = recommend(engineInput({ exclude }), cfg);
   let ex = exclude;
   if (r.status !== "ok") { ex = []; r = recommend(engineInput(), cfg); }
-  await db.kvSet("suggest:" + localDate(), { ...r, exclude: ex, app: APP_VERSION });
+  await saveSuggestion(r, ex);
   logEvent("outfit_regenerated");
   render();
 }
@@ -291,7 +297,7 @@ async function openSwap(sug, slot) {
       const prev = { ...sug };
       const fixed = { ...sug.outfit, [slot]: b.dataset.id };
       const r = recommend(engineInput({ fixed }), cfg);
-      await db.kvSet("suggest:" + localDate(), { ...r, exclude: sug.exclude || [], app: APP_VERSION });
+      await saveSuggestion(r, sug.exclude || []);
       logEvent("outfit_swapped", { slot });
       close(); render();
       toast("Swapped", async () => { await db.kvSet("suggest:" + localDate(), prev); render(); });

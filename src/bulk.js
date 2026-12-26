@@ -54,6 +54,15 @@ async function run(ctx, files, api) {
   const categories = Object.keys(cfg.categories);
   const entries = [], failures = [], deferred = [];
   let skippedTouching = 0, done = 0;
+  // Stop rules: a permanent cloud error ends the import at once; transient ones are recorded and the import
+  // moves on, until MAX_TRANSIENT of them come in a row (each one still counts against the daily limit).
+  let stopReason = null, transientRun = 0;
+  const MAX_TRANSIENT = 3;
+  const onError = (photo, e) => {
+    failures.push({ photo, error: e.message });
+    if (e.kind === "permanent") stopReason = e.message;
+    else if (e.kind === "transient" && ++transientRun >= MAX_TRANSIENT) stopReason = `${MAX_TRANSIENT} cloud errors in a row (last: ${e.message})`;
+  };
   const SESSION = "bulk:session";
   await ctx.db.kvSet(SESSION, { startedAt: new Date().toISOString(), total: files.length, done: 0, entries: [] });
 
@@ -74,7 +83,7 @@ async function run(ctx, files, api) {
       entries.push({ key: `p${i}g${j}`, photo: i, date: files[i].lastModified, category: g.category, color: g.color, description: g.description, brand: g.brand,
         visibility: g.visibility, crop: cut?.blob || null, area: cut?.area || 0, group: analysis.candidates.length > 1 });
     });
-    done++;
+    done++; transientRun = 0;
     await ctx.db.kvSet(SESSION, { startedAt: new Date().toISOString(), total: files.length, done, entries });
   };
   const load = async i => {
@@ -87,7 +96,7 @@ async function run(ctx, files, api) {
     say("Downloading the clothes model…", 0);
     await loadSegmenter(f => f != null && say(`Downloading the clothes model… ${Math.round(f * 100)}%`, f * 0.15));
     // Pass 1: solo photos go straight through; group photos wait for "This is me".
-    for (let i = 0; i < files.length && !stop; i++) {
+    for (let i = 0; i < files.length && !stop && !stopReason; i++) {
       say(`Photo ${i + 1} of ${files.length}: looking for people`, 0.15 + 0.6 * (i / files.length));
       try {
         const { canvas, parsed, analysis } = await load(i);
@@ -102,16 +111,16 @@ async function run(ctx, files, api) {
           deferred.push({ i, w: canvas.width, h: canvas.height, thumb: t.toDataURL("image/jpeg", 0.8), boxes: analysis.candidates.map(c => c.box) });
         }
         canvas.width = 0;
-      } catch (e) { failures.push({ photo: i + 1, error: e.message }); console.warn(e); if (/401|authentication|invalid x-api-key/i.test(e.message)) break; }
+      } catch (e) { onError(i + 1, e); console.warn(e); }
     }
     if (stop) { closeProgress(); toast("Import cancelled. Nothing was added."); logEvent("capture_abandoned", { stage: "bulk" }); return; }
     // "This is me": one tap per group photo.
-    if (deferred.length) {
+    if (deferred.length && !stopReason) {
       closeProgress();
       const picks = await pickPeople(ctx, deferred);
       logEvent("bulk_people_picked", { groupPhotos: deferred.length, skipped: picks.filter(p => p == null).length });
       openProgress();
-      for (let k = 0; k < deferred.length && !stop; k++) {
+      for (let k = 0; k < deferred.length && !stop && !stopReason; k++) {
         const d = deferred[k], box = picks[k] != null ? d.boxes[picks[k]] : null;
         if (!box) continue;
         say(`Group photo ${k + 1} of ${deferred.length}`, 0.75 + 0.15 * (k / deferred.length));
@@ -120,13 +129,21 @@ async function run(ctx, files, api) {
           const cand = candidateNear(analysis, box);
           if (cand) await processPhoto(d.i, canvas, parsed, analysis, cand); else failures.push({ photo: d.i + 1, error: "Could not find the chosen person again" });
           canvas.width = 0;
-        } catch (e) { failures.push({ photo: d.i + 1, error: e.message }); }
+        } catch (e) { onError(d.i + 1, e); }
       }
     }
-    say("Matching the same garment across photos…", 0.92);
-    const groups = await matchAll(api, entries, failures);
-    say("Checking against your closet…", 0.96);
-    const existing = await matchCloset(api, entries, groups, ctx.state.items, ctx.cfg, failures);
+    if (stop) { closeProgress(); toast("Import cancelled. Nothing was added."); logEvent("capture_abandoned", { stage: "bulk" }); return; }
+    // After a stop, skip the two matching calls (they would fail the same way) and say what was left out.
+    let groups = entries.map(e => [e.key]), existing = {};
+    if (stopReason) {
+      failures.unshift({ photo: "stop", error: `Import stopped early: ${stopReason}. Photos after that point were not processed, and duplicates were not checked against your closet.` });
+      logEvent("bulk_stopped", { reason: stopReason.slice(0, 80), done });
+    } else {
+      say("Matching the same garment across photos…", 0.92);
+      groups = await matchAll(api, entries, failures);
+      say("Checking against your closet…", 0.96);
+      existing = await matchCloset(api, entries, groups, ctx.state.items, ctx.cfg, failures);
+    }
     closeProgress();
     logEvent("bulk_processed", { photos: files.length, garments: entries.length, groups: groups.length, failures: failures.length, groupPhotos: deferred.length, skippedTouching, ms: Math.round(performance.now() - t0) });
     if (skippedTouching) failures.push({ photo: "group", error: `${skippedTouching} group photo(s) skipped: people too close to separate` });

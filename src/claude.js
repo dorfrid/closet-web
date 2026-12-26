@@ -23,42 +23,50 @@ export async function cloudAccess() {
 // (a 60-photo import uses about 65), and only Claude model names are accepted.
 export const DAILY_CAP = 200;
 async function guard(model) {
-  if (!/^claude-[a-z0-9.-]{1,60}$/.test(model || "")) throw new Error("Claude API: unknown model name");
+  if (!/^claude-[a-z0-9.-]{1,60}$/.test(model || "")) throw new CloudError("Claude API: unknown model name", "permanent");
   const day = new Date().toLocaleDateString("en-CA"), k = "claude:usage";
   const u = (await db.kvGet(k, null)) || {};
   const n = u.day === day ? u.n : 0;
-  if (n >= DAILY_CAP) throw new Error(`Daily limit of ${DAILY_CAP} cloud calls reached on this device. It resets tomorrow.`);
+  if (n >= DAILY_CAP) throw new CloudError(`Daily limit of ${DAILY_CAP} cloud calls reached on this device. It resets tomorrow.`, "permanent");
   await db.kvSet(k, { day, n: n + 1 });
 }
+
+// Every cloud failure says whether retrying the next photo can help. "permanent": sign-in, permission, any 429
+// (our daily limit, Anthropic's rate or monthly spend limit) or a malformed request — the batch import stops.
+// "transient": timeout, overload, server or network error — the import records it and moves on.
+export class CloudError extends Error {
+  constructor(message, kind) { super(message); this.kind = kind; }
+}
+const permanent = m => new CloudError(m, "permanent"), transient = m => new CloudError(m, "transient");
+const errorBody = async r => { try { return (await r.clone().json()).error || {}; } catch { return {}; } };
 
 async function call(api, model, content, maxTokens = 1500) {
   await guard(model);
   const body = JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] });
   let r;
   // 90 s: an image label can take a while. No silent retry: a retried call could be billed twice.
-  if (api?.mode === "proxy") {
-    const g = await googleToken();
-    if (!g) throw new Error("Google sign-in expired. Open Settings and sign in again.");
-    r = await request("api/label", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + g.token }, body },
-      { timeoutMs: 90000, retries: 0, label: "Cloud labeling" });
-    if (r.status === 401 || r.status === 403) {
-      let m = "Not allowed";
-      try { m = (await r.json()).error?.message || m; } catch {}
-      throw new Error(m);
+  try {
+    if (api?.mode === "proxy") {
+      const g = await googleToken();
+      if (!g) throw permanent("Google sign-in expired. Open Settings and sign in again.");
+      r = await request("api/label", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + g.token }, body },
+        { timeoutMs: 90000, retries: 0, label: "Cloud labeling" });
+    } else {
+      r = await request(API, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": api?.key || api, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+        body,
+      }, { timeoutMs: 90000, retries: 0, label: "Claude" });
     }
-  } else {
-    r = await request(API, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": api?.key || api, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-      body,
-    }, { timeoutMs: 90000, retries: 0, label: "Claude" });
-  }
-  if (r.status === 429) { let m = ""; try { m = (await r.clone().json()).error?.message || ""; } catch {} if (/Daily limit/.test(m)) throw new Error(m); }
-  if (r.status === 529 || r.status === 429) throw new Error("Claude is busy right now. Wait a minute and try again.");
+  } catch (e) { throw e instanceof CloudError ? e : transient(e.message); }
   if (!r.ok) {
-    let msg = r.status + "";
-    try { msg = (await r.json()).error?.message || msg; } catch {}
-    throw new Error("Claude API: " + msg);
+    const err = await errorBody(r);
+    if (r.status === 401 || r.status === 403) throw permanent(err.message || "Not allowed");
+    if (r.status === 429) throw permanent(err.message || "Claude's usage limit was reached (rate or monthly spend). Try again later.");
+    if (r.status === 400) throw permanent("Claude API: " + (err.message || "bad request"));
+    if (r.status === 529) throw transient("Claude is busy right now. Wait a minute and try again.");
+    if (r.status === 504) throw transient(err.message || "Cloud labeling took too long.");
+    throw transient("Claude API: " + (err.message || r.status));
   }
   const j = await r.json();
   const text = j.content.filter(c => c.type === "text").map(c => c.text).join("");

@@ -17,5 +17,8 @@
   "kv_namespaces": [{ "binding": "USAGE" }],
   // Per-IP limit on /api/*, checked before any other work (no Google or Anthropic call when over the limit).
   "ratelimits": [{ "name": "IP_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
-  "observability": { "enabled": true }
+  // Logs on, traces explicitly OFF: traces would record the tokeninfo URL, which carries the Google token.
+  // Explicit so a future Cloudflare default ("traces on with observability") cannot switch them on.
+  // tests/deploy-gate.test.mjs enforces this while the token is in that URL.
+  "observability": { "enabled": true, "traces": { "enabled": false } }
 }

@@ -34,3 +34,8 @@ Owner: **D** = Mr. D, **C** = Claude.
 21. Daily-cap race (pentest L2, Low): parallel requests can pass the per-account cap (KV is not atomic).
     Deferred: only the allowed account can trigger it, imports call one at a time, and the $5 org cap bounds it.
     **Trigger to fix:** before the app is opened to other users → atomic counter (Durable Object).
+22. Google token in the tokeninfo URL (6-skill audit, 26 Dec, Low). Production check on 26 Dec: tracing is off, and Workers Logs mask the
+    Authorization header and do not record subrequest URLs, so nothing is stored today. Guard: `wrangler.jsonc` sets traces off
+    explicitly and `tests/deploy-gate.test.mjs` fails while the token is in that URL. Not covered: turning traces on by hand in the
+    dashboard (Logpush / Tail Workers need a paid plan). **Rule:** never turn on traces in the dashboard.
+    **Trigger to fix:** with #21, before other users → verify a Google ID token locally (no tokeninfo call, no token in any URL).

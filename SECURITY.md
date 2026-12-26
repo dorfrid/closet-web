@@ -83,3 +83,10 @@ Known residual risks
 - 0 Critical, 0 High. OAuth foreign redirect_uri blocked by Google; TLS 1.2/1.3 only; 24 sensitive paths 404; no CORS.
 - Low, deferred: daily-cap race (8 of 12 parallel calls passed a cap of 3, local). Fix before opening to other users.
 - Low: old GitHub Pages address serves repo docs and config (repo is public anyway) — unpublish.
+
+## v0.14.0 — fixes from the 6-skill audit (26 Dec 2026)
+- Today no longer keeps a guessed outfit: a suggestion built without a forecast is marked, shows a warning, and is rebuilt once a forecast arrives.
+- Worker: one 80 s time budget per request (Google tokeninfo ≤ 10 s, Claude gets the rest), so the phone (90 s) always gets an answer. Timeouts return 504 (`type: timeout`); a Claude timeout still counts toward the daily limit, because Anthropic may bill a call that was cut off.
+- Daily limit replies `429` with `type: daily_limit`; a usage-counter failure replies `500` (`counter_error`). Reset text now correct in summer and winter.
+- Bulk import stops on 401, 403 and any 429 (our limit, Anthropic rate or monthly spend limit), skips the matching calls and says why; 504, 529, 5xx and network errors are recorded and the import continues, up to 3 in a row.
+- Tracing is explicitly off in `wrangler.jsonc`; `tests/deploy-gate.test.mjs` fails while the Google token is in the tokeninfo URL (OPEN_ITEMS #22).
