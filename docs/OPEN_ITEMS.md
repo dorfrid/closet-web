@@ -39,3 +39,4 @@ Owner: **D** = Mr. D, **C** = Claude.
     explicitly and `tests/deploy-gate.test.mjs` fails while the token is in that URL. Not covered: turning traces on by hand in the
     dashboard (Logpush / Tail Workers need a paid plan). **Rule:** never turn on traces in the dashboard.
     **Trigger to fix:** with #21, before other users → verify a Google ID token locally (no tokeninfo call, no token in any URL).
+    Gate active since 26 Dec: Cloudflare Workers Builds runs `node --test tests/*.test.mjs shared/golden.test.mjs` as the Build command, so a failing test stops the deploy.
